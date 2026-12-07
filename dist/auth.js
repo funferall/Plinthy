@@ -6,8 +6,9 @@ let account;
 async function getClient() {
   if (!clientPromise) {
     clientPromise = (async () => {
-      const { BrowserOAuthClient } = await import('./vendor/oauth-client.js');
+      const { BrowserOAuthClient, XrpcHandleResolver } = await import('./vendor/oauth-client.js');
       const options = {
+        handleResolver: new XrpcHandleResolver("https://public.api.bsky.app"),
         onSessionDeleted(did) {
           if (session?.sub === did) setAccount();
         },
