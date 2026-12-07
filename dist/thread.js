@@ -9,7 +9,6 @@
 //  - A direct image link (a picture hosted elsewhere) is posted as an image with alt text, and its
 //    source URL is linked in the text.
 //  - The opening post's card uses Plinthy's text-only card, so no artwork is uploaded for it.
-import {editionPath} from './editions.js';
 import {pdsFor} from './atproto.js';
 
 const APPVIEW = 'https://public.api.bsky.app/xrpc/';
@@ -94,10 +93,11 @@ async function linkCard(a) {
   return card;
 }
 
-// Build the whole thread without posting anything, so the curator can review it first.
-export async function planThread(t, editionKey, account, site) {
-  const [did, rkey] = editionKey.split('~');
-  const editionUrl = (site + editionPath(did, rkey)).replace(/%7E/gi, '~');
+// Build the whole thread without posting anything, so the poster can review it first.
+// target: {url, thumb, curator:{did?, name}} for the exhibition; account: the signed-in poster,
+// whose account the thread is posted to.
+export async function planThread(t, target, account) {
+  const editionUrl = target.url;
   const works = t.stops.map(s => {
     const order = s.items.map((_, k) => k);
     if (s.lead && order.includes(s.lead)) order.unshift(...order.splice(s.lead, 1));
@@ -107,14 +107,19 @@ export async function planThread(t, editionKey, account, site) {
   const views = await postViews(postUris);
   const gated = new Set((await Promise.all(postUris.filter(u => views.has(u)).map(async u => (await quotingDisabled(u)) ? u : ''))).filter(Boolean));
 
-  const mention = {handle:account.handle, did:account.did};
+  // Credit the curator: the poster themselves, or a mention of the edition's author when known.
+  const own = target.curator?.did === account.did;
+  const named = String(target.curator?.name || '').trim();
+  const curatorHandle = own ? account.handle : (target.curator?.did && /^@[a-z0-9.-]+\.[a-z]+$/i.test(named) ? named.slice(1) : '');
+  const mention = curatorHandle ? {handle:curatorHandle, did:own ? account.did : target.curator.did} : undefined;
+  const credit = curatorHandle ? '@' + curatorHandle : fit(named, 60);
   const stopsLabel = t.stops.length + (t.stops.length === 1 ? ' stop' : ' stops');
-  const tail = `\n\nCurated by @${account.handle} · ${stopsLabel}\n${editionUrl}`;
+  const tail = `\n\n${credit ? 'Curated by ' + credit + ' · ' : ''}${stopsLabel}\n${editionUrl}`;
   const opening = compose(t.title || 'Untitled exhibition', t.description || '', tail);
   const posts = [{
     text:opening, facets:facetsFor(opening, mention),
     embed:{kind:'card', uri:editionUrl, title:fit(t.title, 300), description:fit(t.description || 'An exhibition on Plinthy.', 1000),
-      thumb:`/og/e/${encodeURIComponent(editionKey)}.png?plain=1&v=1`},
+      thumb:target.thumb},
     label:'Opening post · link card to the exhibition',
   }];
 

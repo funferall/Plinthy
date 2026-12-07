@@ -28,7 +28,7 @@ Nothing from source posts is stored. If an author deletes a post, the exhibition
 
 ## Posting an exhibition as a Bluesky thread
 
-The curator of a published edition sees **Post as a Bluesky thread** (on the edition page and after publishing). `dist/thread.js` plans every post first and shows the whole thread for review; nothing is sent until the curator presses the button.
+Any signed-in user sees **Post as a Bluesky thread** on a published edition or built-in example (overview and walk views, and after publishing). The thread goes to the signed-in account and credits the exhibition's curator (an @-mention when the edition records their handle). `dist/thread.js` plans every post first and shows the whole thread for review; nothing is sent until the curator presses the button.
 
 - Post 1 is the title, introduction, curator mention and edition link, with Plinthy's text-only card (`/og/e/<key>.png?plain=1`) as the link-card image.
 - Then one reply per work, in exhibition order, each replying to the previous post (`reply.root` is post 1). The first work of a stop carries the `NN/NN · stop title` heading and stop note; curator titles and commentary follow, trimmed to 300 graphemes.
@@ -38,7 +38,7 @@ The curator of a published edition sees **Post as a Bluesky thread** (on the edi
 - Gone, withheld and blocked works are posted as text only, or left out; a stop with nothing shown keeps its heading.
 - Progress is saved in localStorage, so a failed run continues without duplicates. Threads are capped at 150 posts.
 
-OAuth: publishing and thread posting share one grant, `atproto repo:party.funferall.plinthy.exhibition?action=create repo:app.bsky.feed.post?action=create blob:image/*`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
+OAuth: sign-in asks for everything at once (older sessions get one "Authorize" step); publishing and thread posting share one grant, `atproto repo:party.funferall.plinthy.exhibition?action=create repo:app.bsky.feed.post?action=create blob:image/*`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
 
 ## Moderation
 

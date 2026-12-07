@@ -42,7 +42,7 @@ return '<article class="card"><a href="'+link(t,i)+'"><div class="thumb">'+(art?
 function layoutSwitch(){return '<div class="switch" aria-label="Stop layout">'+['grid','list'].map(k=>'<button class="'+(k===layout?'on':'')+'" data-do="layout" data-layout="'+k+'" aria-label="'+(k==='grid'?'Gallery':'List')+' view" aria-pressed="'+(k===layout)+'">'+icon(k)+(k==='grid'?'Gallery':'List')+'</button>').join('')+'</div>'}
 function home(t){
  const other=built.find(v=>v!==t),lead=!t.publicCover&&leadWork(t),leadStop=lead&&t.stops.find(s=>s.items.includes(lead));
- main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(lead?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey&&signedDid&&t.editionKey.startsWith(signedDid+'~')?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
+ main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(lead?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
 }
 function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
 function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);const i=t?.stops.findIndex((s,k)=>stopKey(t,k)===m.s);return t&&i>=0?card(t,i):''}).join('');
@@ -132,7 +132,7 @@ function tourWalk(t,i,j) {
       +'<div class="walk-items '+stopLayout(s)+'">'+order.map(k=>walkWork(t,s,n,k)).join('')+'</div></section>';
   }).join('');
   const index=t.stops.map((s,n)=>'<a href="'+esc(walkLink(t,n))+'"><span>'+pad(n+1)+'</span>'+esc(s.title)+'</a>').join('');
-  main.innerHTML='<div class="wrap walk"><div class="walk-title"><a class="textlink" href="'+esc(link(t))+'">Exhibition overview</a><h1>'+esc(tourTitle(t))+'</h1><p class="sub">Curated by '+esc(t.curator)+'</p></div>'
+  main.innerHTML='<div class="wrap walk"><div class="walk-title"><a class="textlink" href="'+esc(link(t))+'">Exhibition overview</a><h1>'+esc(tourTitle(t))+'</h1><p class="sub">Curated by '+esc(t.curator)+'</p>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div>'
     +'<label class="walk-mobile">Jump to stop<select id="jump-stop">'+t.stops.map((s,n)=>'<option value="'+n+'">'+pad(n+1)+' · '+esc(s.title)+'</option>').join('')+'</select></label>'
     +'<div class="walk-body"><aside class="walk-index" aria-label="Exhibition stops"><h2>Stops</h2>'+index+'</aside><div>'+sections+'</div></div></div>';
   const walk=$('.walk');
@@ -318,10 +318,19 @@ function canonicalSource(item) {
 let publishingTour;
 // ---- Posting a published exhibition as a Bluesky thread (thread.js does the work) ----
 let threadJob;
+// Any signed-in reader can post a published edition or a built-in example to their own account;
+// the exhibition's curator is credited in the opening post.
+function editionTarget(t,did,rkey){
+ const key=did+'~'+rkey;
+ return {t,key,url:(location.origin+editionPath(did,rkey)).replace(/%7E/gi,'~'),thumb:'/og/e/'+encodeURIComponent(key)+'.png?plain=1&v=1',curator:{did,name:t.curator}};
+}
 function threadTarget(){
- if(current?.editionKey&&$('#content .hero, #content .walk, #content .reader'))return {t:current,key:current.editionKey};
+ if(current&&$('#content .hero, #content .walk, #content .reader')){
+  if(current.editionKey){const [did,rkey]=current.editionKey.split('~');return editionTarget(current,did,rkey)}
+  if(built.includes(current))return {t:current,key:'x:'+current.id,url:location.origin+'/?x='+encodeURIComponent(current.id),thumb:'/og/x/'+encodeURIComponent(current.id)+'.png?plain=1&v=1',curator:{name:current.curator}};
+ }
  const d=publishingTour||draft;
- return d?.published?{t:d,key:d.published.did+'~'+d.published.rkey}:undefined;
+ return d?.published?editionTarget(d,d.published.did,d.published.rkey):undefined;
 }
 function threadProgress(key,done,total){write('threads',{...read('threads',{}),[key]:{posts:done,total}})}
 async function threadPreview(){
@@ -329,11 +338,11 @@ async function threadPreview(){
  if(!target){notify('Publish the exhibition first.');return}
  const account=(await auth()).currentAccount();
  if(!account?.handle){openAccount();const info=$('#authStatus');if(info)info.textContent='Sign in to post this exhibition as a thread.';return}
- if(!target.key.startsWith(account.did+'~')){notify('Only the exhibition’s curator can post it as a thread.');return}
+ target.key=account.did+'|'+target.key;
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
  try{
   await enrich(target.t,target.t.stops,locals.includes(target.t));
-  const plan=await planThread(target.t,target.key,account,location.origin);
+  const plan=await planThread(target.t,target,account);
   const done=[...(read('threads',{})[target.key]?.posts||[])];
   threadJob={plan,key:target.key,done};
   if(!dialog.open)return;

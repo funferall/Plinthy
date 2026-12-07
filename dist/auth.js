@@ -3,6 +3,9 @@ const api = 'https://public.api.bsky.app/xrpc/';
 let clientPromise;
 let session;
 let account;
+// Must stay within the scope in oauth-client-metadata.json, or Bluesky rejects sign-in (invalid_scope).
+const THREAD_SCOPES = ['repo:app.bsky.feed.post?action=create','blob:image/*'];
+const SCOPE = ['atproto',PUBLISH_SCOPE,...THREAD_SCOPES].join(' ');
 
 async function getClient() {
   if (!clientPromise) {
@@ -83,7 +86,9 @@ export async function signIn(value) {
   const client = await getClient();
   localStorage.setItem('plinthy.oauthAttempted','1');
   sessionStorage.setItem('plinthy.oauthReturn',location.hash || '#/');
-  await client.signInRedirect(handle,{scope:'atproto',signal:AbortSignal.timeout(15000)});
+  // Ask for everything Plinthy does at sign-in (publish editions, post threads), so signing in is
+  // the only Bluesky approval a curator sees.
+  await client.signInRedirect(handle,{scope:SCOPE,signal:AbortSignal.timeout(15000)});
 }
 
 export async function enablePublishing() {
@@ -93,12 +98,10 @@ export async function enablePublishing() {
   // The OAuth redirect lands on the site root, so remember an edition opened by ?e= as a hash route.
   const edition=new URLSearchParams(location.search).get('e');
   sessionStorage.setItem('plinthy.oauthReturn',location.hash || (edition ? '#/edition/'+encodeURIComponent(edition) : '#/studio'));
-  // One grant covers publishing editions and posting them as threads, so re-authorizing for one
-  // never drops the other. Must stay within the scope in oauth-client-metadata.json.
-  await oauth.signInRedirect(account.did,{scope:['atproto',PUBLISH_SCOPE,...THREAD_SCOPES].join(' '),signal:AbortSignal.timeout(15000)});
+  // Accounts signed in before Plinthy asked for everything at sign-in: one grant covers publishing
+  // and thread posting, so re-authorizing for one never drops the other.
+  await oauth.signInRedirect(account.did,{scope:SCOPE,signal:AbortSignal.timeout(15000)});
 }
-
-export const THREAD_SCOPES = ['repo:app.bsky.feed.post?action=create','blob:image/*'];
 
 // Posting to the curator's own Bluesky account, for thread.js.
 export async function threadApi() {
