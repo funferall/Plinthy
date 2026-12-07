@@ -1,4 +1,4 @@
-# Vitrine implementation plan
+# Plinthy implementation plan
 
 1. Add a continuous exhibition walk. Keep the gallery for browsing, show all the works in their curator-defined sequence, provide an index, and let visitors link directly to a stop or work.
 2. Play supported media where it is exhibited. Use a click-to-play Bluesky video player, native controls for direct audio, and clear links into original interactive works. Keep posters, credits, captions, and original links available.

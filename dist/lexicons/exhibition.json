@@ -1,6 +1,6 @@
 {
   "lexicon":1,
-  "id":"site.chatgpt.funferall.vitrine-simcluster.exhibition",
+  "id":"site.chatgpt.funferall.plinthy.exhibition",
   "defs":{
     "main":{
       "type":"record","key":"any","description":"An immutable edition of a guided exhibition.",

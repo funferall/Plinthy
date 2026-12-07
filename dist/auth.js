@@ -38,7 +38,7 @@ async function publicApi(method, params, signal) {
 function setAccount(nextSession, handle = '') {
   session = nextSession;
   account = session ? {did:session.sub,handle} : undefined;
-  document.dispatchEvent(new CustomEvent('vitrine-account', {detail:account}));
+  document.dispatchEvent(new CustomEvent('plinthy-account', {detail:account}));
 }
 
 export async function getSuggestions(query, signal) {
@@ -51,7 +51,7 @@ export function currentAccount() { return account; }
 export async function restoreAccount() {
   const oauthParams = new URLSearchParams(location.hash.slice(1));
   const isCallback = oauthParams.has('state') && (oauthParams.has('code') || oauthParams.has('error'));
-  if (!isCallback && !localStorage.getItem('vitrine.oauthAttempted')) return;
+  if (!isCallback && !localStorage.getItem('plinthy.oauthAttempted')) return;
   try {
     const client = await getClient();
     const result = await client.init();
@@ -68,8 +68,8 @@ export async function restoreAccount() {
     setAccount(nextSession,handle === 'handle.invalid' ? '' : handle);
   } finally {
     if (isCallback) {
-      const route = sessionStorage.getItem('vitrine.oauthReturn');
-      sessionStorage.removeItem('vitrine.oauthReturn');
+      const route = sessionStorage.getItem('plinthy.oauthReturn');
+      sessionStorage.removeItem('plinthy.oauthReturn');
       if (route?.startsWith('#/')) location.hash=route;
     }
   }
@@ -81,16 +81,16 @@ export async function signIn(value) {
     throw Error('Enter your full handle, such as name.bsky.social.');
   }
   const client = await getClient();
-  localStorage.setItem('vitrine.oauthAttempted','1');
-  sessionStorage.setItem('vitrine.oauthReturn',location.hash || '#/');
+  localStorage.setItem('plinthy.oauthAttempted','1');
+  sessionStorage.setItem('plinthy.oauthReturn',location.hash || '#/');
   await client.signInRedirect(handle,{scope:'atproto',signal:AbortSignal.timeout(15000)});
 }
 
 export async function enablePublishing() {
   if (!session || !account) throw Error('Sign in to Bluesky first.');
   const oauth = await getClient();
-  localStorage.setItem('vitrine.oauthAttempted','1');
-  sessionStorage.setItem('vitrine.oauthReturn',location.hash || '#/studio');
+  localStorage.setItem('plinthy.oauthAttempted','1');
+  sessionStorage.setItem('plinthy.oauthReturn',location.hash || '#/studio');
   await oauth.signInRedirect(account.did,{scope:'atproto '+PUBLISH_SCOPE,signal:AbortSignal.timeout(15000)});
 }
 
@@ -98,7 +98,7 @@ export async function publishEdition(edition) {
   const signedSession=session;
   if (!signedSession || !account?.handle) throw Error('Sign in with a Bluesky handle before publishing.');
   const tokens=await signedSession.getTokenInfo();
-  if (!tokens.scope.split(' ').some(scope=>scope===PUBLISH_SCOPE || scope==='repo:'+COLLECTION)) {
+  if (!tokens.scope.split(/\s+/).includes(PUBLISH_SCOPE)) {
     throw Object.assign(Error('Authorize publishing to your ATProto repository first.'),{needsGrant:true});
   }
   const rkey=await editionKey(edition);
@@ -127,6 +127,6 @@ export async function publishEdition(edition) {
 
 export async function signOut() {
   if (session) await session.signOut();
-  localStorage.removeItem('vitrine.oauthAttempted');
+  localStorage.removeItem('plinthy.oauthAttempted');
   setAccount();
 }

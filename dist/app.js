@@ -1,5 +1,5 @@
 import {observeWalk,resetWalk,playMedia} from './walk.js';
-import {getEdition,editionPath,relatedEditions} from './editions.js';
+import {getEditionByLink,editionPath,relatedEditions} from './editions.js';
 import {fallbackItem,resolveItem} from './resolver.js';
 const $=s=>document.querySelector(s);
 let signedHandle = '';
@@ -11,8 +11,8 @@ const pic=(src,alt='')=>safe(src)?'<img loading="lazy" src="'+esc(src)+'" alt="'
 const external=(url,s)=>safe(url)?'<a class="textlink" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(s)+'</a>':'';
 const icons={grid:'<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',list:'<path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/>',play:'<path d="m7 4 13 8-13 8z" fill="currentColor" stroke="none"/>',book:'<path d="M5 3h14v18l-7-5-7 5z"/>',share:'<path d="M8 9H4v12h16V9h-4m-4 6V2m-4 4 4-4 4 4"/>',close:'<path d="m5 5 14 14M19 5 5 19"/>',expand:'<path d="M14 3h7v7M21 3l-7 7M3 14v7h7M3 21l7-7"/>',compare:'<rect x="2" y="4" width="20" height="16" rx="1"/><path d="M12 4v16"/>'};
 const icon=k=>'<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[k]+'</svg>';
-function read(key,initial){try{return JSON.parse(localStorage.getItem('vitrine.'+key))??initial}catch{return initial}}
-function write(key,value){try{localStorage.setItem('vitrine.'+key,JSON.stringify(value))}catch{notify('Device storage is full. Copy a tour link to keep this edition.')}}
+function read(key,initial){try{return JSON.parse(localStorage.getItem('plinthy.'+key))??initial}catch{return initial}}
+function write(key,value){try{localStorage.setItem('plinthy.'+key,JSON.stringify(value))}catch{notify('Device storage is full. Copy a tour link to keep this edition.')}}
 let timer;
 function notify(s){const el=$('#toast');el.textContent=s;el.className='on';clearTimeout(timer);timer=setTimeout(()=>el.className='',2600)}
 const closeButton='<button class="iconbtn" data-do="close" aria-label="Close">'+icon('close')+'</button>';
@@ -45,7 +45,7 @@ function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);cons
    const unknown=[...new Set(saved.map(m=>m.t).filter(id=>id.startsWith('public-')&&!get(id)))];
    Promise.allSettled(unknown.map(async id=>{
      const key=id.slice(7);
-     restorePublished(await getEdition(key),key);
+     restorePublished(await getEditionByLink(key),key);
    })).then(()=>{if(unknown.length && location.hash==='#/saved') shelf(false)});
  }
 }
@@ -332,7 +332,7 @@ async function downloadCover(t) {
       ctx.fillStyle=shade;ctx.fillRect(405,0,595,630);
     } catch { /* Cross-origin images can still appear in the tour itself. */ }
   }
-  ctx.fillStyle='#ffb99a';ctx.font='24px monospace';ctx.fillText('VITRINE',70,100);
+  ctx.fillStyle='#ffb99a';ctx.font='24px monospace';ctx.fillText('PLINTHY',70,100);
   ctx.fillStyle='#faf7e9';ctx.font='68px Georgia';
   const lines=[];let line='';
   for (const word of t.title.split(/\s+/)) {
@@ -345,7 +345,7 @@ async function downloadCover(t) {
   canvas.toBlob(blob=>{
     if(!blob) return;
     const url=URL.createObjectURL(blob);
-    const a=document.createElement('a');a.href=url;a.download='vitrine-cover.jpg';a.click();
+    const a=document.createElement('a');a.href=url;a.download='plinthy-cover.jpg';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   },'image/jpeg',.88);
 }
@@ -354,7 +354,9 @@ function restorePublished(record,key) {
   const t=restore(encode(record.edition));
   t.id='public-'+key;
   t.editionKey=key;
-  t.publicCover=safe(record.edition.cover);
+  const coverUrl = safe(record.edition.cover);
+  const legacyAsset = 'https://vitrine-simcluster.funferall.chatgpt.site/media/';
+  t.publicCover = coverUrl.startsWith(legacyAsset) ? safe('media/'+coverUrl.slice(legacyAsset.length)) : coverUrl;
   publicEditions.set(key,t);
   return t;
 }
@@ -393,7 +395,7 @@ async function route() {
         t=publicEditions.get(id);
         if(!t) {
           main.innerHTML='<div class="wrap page"><p role="status">Opening published edition…</p></div>';
-          const record=await getEdition(id);
+          const record=await getEditionByLink(id);
           if(generation!==routeGeneration)return;
           t=restorePublished(record,id);
           refresh=true;
@@ -424,7 +426,7 @@ async function route() {
     }
     if(refresh&&!isWalk)enrich(t,t.stops,false);
   } else missing();
-  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':'Exhibitions')+' · Vitrine';
+  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':'Exhibitions')+' · Plinthy';
   if(changed&&!isWalk){window.scrollTo(0,0);main.focus({preventScroll:true})}
   if(view==='studio')focusEditor();
 }
@@ -526,7 +528,7 @@ function scheduleSuggestions(field) {
  }, 260);
 }
 
-document.addEventListener('vitrine-account', event => {
+document.addEventListener('plinthy-account', event => {
  const button = $('#account');
  signedHandle = event.detail?.handle || '';
  button.textContent = signedHandle ? '@'+signedHandle : event.detail ? 'Bluesky account' : 'Bluesky sign-in';
@@ -568,7 +570,7 @@ dialog.addEventListener('close', () => {
 });
 
 const oauthReturn = /^#(?:code|state|error|iss)=/.test(location.hash);
-if (oauthReturn || localStorage.getItem('vitrine.oauthAttempted')) {
+if (oauthReturn || localStorage.getItem('plinthy.oauthAttempted')) {
  auth().then(m=>m.restoreAccount()).catch(()=>notify('Bluesky sign-in could not be restored.')).finally(route);
 } else route();
 window.addEventListener('hashchange',route);
