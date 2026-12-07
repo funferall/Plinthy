@@ -1,6 +1,8 @@
 // Source records are read on demand. All strings exposed to the gallery are plain text.
+// sourceStatus: 'link' (not looked up or lookup failed), 'metadata', 'resolved',
+// 'gone' (deleted by its author, or the account is gone) or 'withheld' (author limits visibility).
+import {resolveDid,getRecord,blobUrl} from './atproto.js';
 const BSKY = 'https://public.api.bsky.app/xrpc/';
-const RECORDS = 'https://slingshot.microcosm.blue/xrpc/';
 const previews = new Map();
 const AT = /^at:\/\/([^/?#\s]+)\/([A-Za-z][\w.-]*\.[\w.-]+)\/([\w.~:-]+)$/;
 const DOC = 'site.standard.document';
@@ -46,9 +48,6 @@ async function readJSON(url, signal) {
   if (!res.ok) throw Error('Record lookup failed');
   return res.json();
 }
-function getRecord(uri, signal) {
-  return readJSON(endpoint(RECORDS, 'blue.microcosm.repo.getRecordByUri', {at_uri:uri}), signal);
-}
 function restricted(labels) {
   const values = Array.isArray(labels) ? labels : labels?.values;
   return Array.isArray(values) && values.some(x => ['porn','sexual','nudity','graphic-media','!hide','!warn','!no-unauthenticated'].includes(x?.val));
@@ -79,12 +78,12 @@ export function fallbackItem(input) {
 
 async function resolvePost(base, signal) {
   const {repo, key} = parts(base.atUri);
-  const did = repo.startsWith('did:') ? repo : (await readJSON(endpoint(BSKY,'com.atproto.identity.resolveHandle',{handle:repo}),signal)).did;
-  if (!did?.startsWith('did:')) return base;
+  const did = await resolveDid(repo, signal);
   const uri = 'at://' + did + '/' + POST + '/' + key;
   const data = await readJSON(endpoint(BSKY,'app.bsky.feed.getPosts',{uris:uri}), signal);
   const p = data.posts?.find(post => post.uri === uri);
-  if (!p || restricted(p.labels) || restricted(p.author?.labels)) return base;
+  if (!p) return {...base, atUri:uri, url:sourcePage(uri), sourceStatus:'gone'};
+  if (restricted(p.labels) || restricted(p.author?.labels)) return {...base, atUri:uri, url:sourcePage(uri), sourceStatus:'withheld'};
   const embed = p.embed?.media || p.embed;
   const images = (embed?.images || []).map(i=>({url:web(i.fullsize || i.thumb),alt:small(i.alt,1500)})).filter(i=>i.url);
   const playlist = web(embed?.playlist);
@@ -93,29 +92,15 @@ async function resolvePost(base, signal) {
   const text = small(p.record?.text, 3000);
   return {...base, atUri:uri, url:sourcePage(uri), title:small(text.split('\n')[0] || embed?.external?.title || base.title,120),
     media, author:small(p.author?.displayName || p.author?.handle || did,180), handle:small(p.author?.handle,180), text,
-    image:images[0]?.url || web(embed?.thumbnail || embed?.external?.thumb), images, alt:images[0]?.alt || small(embed?.alt), sourceStatus:'resolved'};
+    image:images[0]?.url || web(embed?.thumbnail || embed?.external?.thumb), images, alt:images[0]?.alt || small(embed?.alt),
+    relatedUrl:web(embed?.external?.uri), sourceStatus:'resolved'};
 }
-async function blobURL(repo, cid, signal) {
-  if (typeof cid !== 'string' || !/^[a-z0-9]+$/i.test(cid)) return '';
-  let location = '';
-  if (/^did:plc:[a-z2-7]{24}$/.test(repo)) location = 'https://plc.directory/' + repo;
-  else if (repo.startsWith('did:web:')) {
-    const segments = repo.slice(8).split(':');
-    location = web('https://' + segments[0] + '/' + (segments.length === 1 ? '.well-known' : segments.slice(1).map(encodeURIComponent).join('/')) + '/did.json');
-  }
-  if (!location) return '';
-  try {
-    const identity = await readJSON(location, signal);
-    const authority = web(identity.service?.find(s => s.type === 'AtprotoPersonalDataServer')?.serviceEndpoint);
-    return authority ? endpoint(authority.replace(/\/$/, '') + '/xrpc/', 'com.atproto.sync.getBlob', {did:repo,cid}) : '';
-  } catch { return ''; }
-}
-
 async function blurbs(base, signal) {
   const data = await getRecord(base.atUri, signal);
   const record = data?.value;
   const resolved = parts(data?.uri) ? data.uri : base.atUri;
-  if (!record || restricted(record.labels)) return base;
+  if (!record) return {...base, sourceStatus:'gone'};
+  if (restricted(record.labels)) return {...base, sourceStatus:'withheld'};
   const {collection, repo} = parts(resolved);
   const title = small(record.title || record.name || record.displayName || base.title,180);
   const text = small(record.description || record.summary || record.textContent || record.text || '',2500);
@@ -135,7 +120,7 @@ async function blurbs(base, signal) {
   }
   const blob = record.coverImage || record.image || record.thumbnail;
   const cid = blob?.ref?.$link;
-  const image = web(typeof blob === 'string' ? blob : '') || await blobURL(repo, cid, signal);
+  const image = web(typeof blob === 'string' ? blob : '') || await blobUrl(repo, cid, signal);
   return {...base, atUri:resolved, url:target, author, text, title, image, alt:small(record.alt), sourceStatus:'resolved'};
 }
 function resolveRecord(base, signal) {
@@ -187,6 +172,11 @@ export async function resolveItem(input) {
       previews.set(base.url,item);
     }
     return item;
-  } catch { return base; }
+  } catch (error) {
+    if (!error?.gone) return base;
+    const item = {...base, sourceStatus:'gone'};
+    previews.set(base.url,item);
+    return item;
+  }
   finally { clearTimeout(timeout); }
 }

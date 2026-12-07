@@ -1,0 +1,249 @@
+{
+ "$type": "party.funferall.plinthy.exhibition",
+ "edition": {
+  "v": 3,
+  "title": "Simcluster Museum Tour",
+  "curator": "norvid_studies",
+  "date": "2026-12-04",
+  "description": "Light caught in a gravity well, synthetic voices, and cities built from Bluesky accounts. An October sequence gathered by norvid_studies.",
+  "stops": [
+   {
+    "title": "Potential well caustics",
+    "note": "Three studies of light moving through fog above a checkerboard floor.",
+    "layout": "comparison",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:rvkbczphgh3krtnopp2oobty/post/3myquwn4zcs2q",
+      "sourceRef": "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3myquwn4zcs2q"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:rvkbczphgh3krtnopp2oobty/post/3myqvjxfewc2q",
+      "sourceRef": "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3myqvjxfewc2q"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:rvkbczphgh3krtnopp2oobty/post/3myqw7hfenc2q",
+      "sourceRef": "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3myqw7hfenc2q"
+     }
+    ]
+   },
+   {
+    "title": "A voice from the future",
+    "note": "A voice experiment and its local speech-playback software.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:2p7a3z4uzfpoepv3aa36ykjq/post/3myqwdfzqgc2r",
+      "sourceRef": "at://did:plc:2p7a3z4uzfpoepv3aa36ykjq/app.bsky.feed.post/3myqwdfzqgc2r"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:2p7a3z4uzfpoepv3aa36ykjq/post/3myrn6u277k26",
+      "sourceRef": "at://did:plc:2p7a3z4uzfpoepv3aa36ykjq/app.bsky.feed.post/3myrn6u277k26"
+     }
+    ]
+   },
+   {
+    "title": "The triplet",
+    "note": "Images in conversation, assembled by norvid_studies.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:mssgex5rqek4wc66wgvzztbc/post/3myrrpqswus2y",
+      "sourceRef": "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3myrrpqswus2y"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:mssgex5rqek4wc66wgvzztbc/post/3myrrqynouk2x",
+      "sourceRef": "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3myrrqynouk2x"
+     }
+    ]
+   },
+   {
+    "title": "The water map",
+    "note": "An interactive map follows water use across the United States.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:kujygvp2rz4hyratlykzsqka/post/3myqsyz3wz22l",
+      "sourceRef": "at://did:plc:kujygvp2rz4hyratlykzsqka/app.bsky.feed.post/3myqsyz3wz22l"
+     }
+    ]
+   },
+   {
+    "title": "Superimpositions",
+    "note": "Two scenes meet in a composite.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:hovt6k22s64dq63jjmoyibk3/post/3myr6khyasc2y",
+      "sourceRef": "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myr6khyasc2y"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:mssgex5rqek4wc66wgvzztbc/post/3myrsk4nsoc26",
+      "sourceRef": "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3myrsk4nsoc26"
+     }
+    ]
+   },
+   {
+    "title": "Clod City",
+    "note": "A procedural mystery built from real Bluesky accounts, playable at clod.city.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:oisofpd7lj26yvgiivf3lxsi/post/3myrdikhailey",
+      "sourceRef": "at://did:plc:oisofpd7lj26yvgiivf3lxsi/app.bsky.feed.post/3myrdikhailey"
+     }
+    ]
+   },
+   {
+    "title": "Tests per frame",
+    "note": "Dave follows an agent’s frame-by-frame inspection.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:hovt6k22s64dq63jjmoyibk3/post/3myq4zndpnk2y",
+      "sourceRef": "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myq4zndpnk2y"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:hovt6k22s64dq63jjmoyibk3/post/3myq5h4qhm22y",
+      "sourceRef": "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myq5h4qhm22y"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:hovt6k22s64dq63jjmoyibk3/post/3myq5l5yrvs2y",
+      "sourceRef": "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myq5l5yrvs2y"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:hovt6k22s64dq63jjmoyibk3/post/3myr3y3j4qs2y",
+      "sourceRef": "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myr3y3j4qs2y"
+     }
+    ]
+   },
+   {
+    "title": "A shader by mrange",
+    "note": "The FragCoord shader shared by Xor.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:pqt7azygzmckcvap7aogazfg/post/3myrqfw6wwc2u",
+      "sourceRef": "at://did:plc:pqt7azygzmckcvap7aogazfg/app.bsky.feed.post/3myrqfw6wwc2u"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:pqt7azygzmckcvap7aogazfg/post/3myrqfwapks2u",
+      "sourceRef": "at://did:plc:pqt7azygzmckcvap7aogazfg/app.bsky.feed.post/3myrqfwapks2u"
+     }
+    ]
+   },
+   {
+    "title": "Princeps",
+    "note": "A first teaser and a development note from tachikoma.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:mpdezz4nkre7vyift2rttggl/post/3myqbjwy5ks2i",
+      "sourceRef": "at://did:plc:mpdezz4nkre7vyift2rttggl/app.bsky.feed.post/3myqbjwy5ks2i"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:mpdezz4nkre7vyift2rttggl/post/3myqbjxgikc2i",
+      "sourceRef": "at://did:plc:mpdezz4nkre7vyift2rttggl/app.bsky.feed.post/3myqbjxgikc2i"
+     }
+    ]
+   },
+   {
+    "title": "Empathy",
+    "note": "An interface for tracing another account’s public timeline.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mys7elekz22a",
+      "sourceRef": "at://did:plc:7zre4plmd5jllccww575j6sb/app.bsky.feed.post/3mys7elekz22a"
+     }
+    ]
+   },
+   {
+    "title": "Relational automaticity",
+    "note": "A screenshot gathered by norvid_studies.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:mssgex5rqek4wc66wgvzztbc/post/3mysaxqh6422o",
+      "sourceRef": "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3mysaxqh6422o"
+     }
+    ]
+   },
+   {
+    "title": "A reader’s portrait",
+    "note": "A selection of likes becomes a portrait of a reader.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:mssgex5rqek4wc66wgvzztbc/post/3mysoooiz6s27",
+      "sourceRef": "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3mysoooiz6s27"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:pjlhgjhb34k4zufrtbh2jyms/post/3myssau7yg22t",
+      "sourceRef": "at://did:plc:pjlhgjhb34k4zufrtbh2jyms/app.bsky.feed.post/3myssau7yg22t"
+     }
+    ]
+   },
+   {
+    "title": "Encounter",
+    "note": "Three renderings of a model in progress.",
+    "layout": "sequence",
+    "lead": 0,
+    "items": [
+     {
+      "input": "https://bsky.app/profile/did:plc:rvkbczphgh3krtnopp2oobty/post/3mysvlbm2uc2n",
+      "sourceRef": "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3mysvlbm2uc2n"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:rvkbczphgh3krtnopp2oobty/post/3mysvldbtks2n",
+      "sourceRef": "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3mysvldbtks2n"
+     },
+     {
+      "input": "https://bsky.app/profile/did:plc:rvkbczphgh3krtnopp2oobty/post/3mysvlehll22n",
+      "sourceRef": "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3mysvlehll22n"
+     }
+    ]
+   }
+  ]
+ },
+ "sourceRefs": [
+  "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3myquwn4zcs2q",
+  "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3myqvjxfewc2q",
+  "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3myqw7hfenc2q",
+  "at://did:plc:2p7a3z4uzfpoepv3aa36ykjq/app.bsky.feed.post/3myqwdfzqgc2r",
+  "at://did:plc:2p7a3z4uzfpoepv3aa36ykjq/app.bsky.feed.post/3myrn6u277k26",
+  "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3myrrpqswus2y",
+  "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3myrrqynouk2x",
+  "at://did:plc:kujygvp2rz4hyratlykzsqka/app.bsky.feed.post/3myqsyz3wz22l",
+  "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myr6khyasc2y",
+  "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3myrsk4nsoc26",
+  "at://did:plc:oisofpd7lj26yvgiivf3lxsi/app.bsky.feed.post/3myrdikhailey",
+  "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myq4zndpnk2y",
+  "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myq5h4qhm22y",
+  "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myq5l5yrvs2y",
+  "at://did:plc:hovt6k22s64dq63jjmoyibk3/app.bsky.feed.post/3myr3y3j4qs2y",
+  "at://did:plc:pqt7azygzmckcvap7aogazfg/app.bsky.feed.post/3myrqfw6wwc2u",
+  "at://did:plc:pqt7azygzmckcvap7aogazfg/app.bsky.feed.post/3myrqfwapks2u",
+  "at://did:plc:mpdezz4nkre7vyift2rttggl/app.bsky.feed.post/3myqbjwy5ks2i",
+  "at://did:plc:mpdezz4nkre7vyift2rttggl/app.bsky.feed.post/3myqbjxgikc2i",
+  "at://did:plc:7zre4plmd5jllccww575j6sb/app.bsky.feed.post/3mys7elekz22a",
+  "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3mysaxqh6422o",
+  "at://did:plc:mssgex5rqek4wc66wgvzztbc/app.bsky.feed.post/3mysoooiz6s27",
+  "at://did:plc:pjlhgjhb34k4zufrtbh2jyms/app.bsky.feed.post/3myssau7yg22t",
+  "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3mysvlbm2uc2n",
+  "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3mysvldbtks2n",
+  "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3mysvlehll22n"
+ ],
+ "createdAt": "2026-12-07T00:00:00.000Z"
+}

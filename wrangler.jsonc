@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "plinthy",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    // Only the page shell (for per-exhibition share tags), the API and share cards run code.
+    // Every other file is served as a free static asset.
+    "run_worker_first": ["/", "/index.html", "/api/*", "/og/*"]
+  },
+  // agent-harness owns the wildcard route *.funferall.party/*, and routes beat custom domains.
+  // The more specific route below wins, and also keeps agents from claiming this subdomain.
+  "routes": [
+    { "pattern": "plinthy.funferall.party", "custom_domain": true },
+    { "pattern": "plinthy.funferall.party/*", "zone_name": "funferall.party" }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "plinthy-index",
+      "database_id": "7545aa38-528f-4aa4-9859-d8dc8a3281b2",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    // Every 5 minutes: catch up on Jetstream. Daily: reconcile against each curator's repo.
+    "crons": ["*/5 * * * *", "17 4 * * *"]
+  },
+  "observability": { "enabled": true }
+}

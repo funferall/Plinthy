@@ -1,9 +1,10 @@
-export const COLLECTION = 'site.chatgpt.funferall.plinthy.exhibition';
-const LEGACY_COLLECTION = 'site.chatgpt.funferall.vitrine-simcluster.exhibition';
-const READ_COLLECTIONS = [COLLECTION, LEGACY_COLLECTION];
+import {getRecord} from './atproto.js';
+
+export const COLLECTION = 'party.funferall.plinthy.exhibition';
+// Editions published before the move to plinthy.funferall.party stay readable.
+const LEGACY_COLLECTIONS = ['site.chatgpt.funferall.plinthy.exhibition','site.chatgpt.funferall.vitrine-simcluster.exhibition'];
+const READ_COLLECTIONS = [COLLECTION, ...LEGACY_COLLECTIONS];
 export const PUBLISH_SCOPE = 'repo:' + COLLECTION + '?action=create';
-const DIRECTORY = 'https://slingshot.microcosm.blue/xrpc/';
-const LINKS = 'https://constellation.microcosm.blue/xrpc/';
 const editions = new Map();
 const rows = new Map();
 
@@ -25,14 +26,6 @@ export function editionUri(value, collection = COLLECTION) {
   return 'at://'+did+'/'+collection+'/'+rkey;
 }
 
-async function getJSON(host, method, params, timeout=6500) {
-  const url=new URL(host+method);
-  url.search=new URLSearchParams(params);
-  const res=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(timeout)});
-  if (!res.ok) throw Error('Public record service is unavailable.');
-  return res.json();
-}
-
 function checkRecord(record, uri, collection) {
   if (record.uri !== uri || record.value?.$type !== collection || record.value.edition?.v !== 3) {
     throw Error('Edition not found');
@@ -41,22 +34,9 @@ function checkRecord(record, uri, collection) {
 }
 
 async function readEdition(value, collection) {
-  const {did,rkey} = editionParts(value);
   const uri = editionUri(value, collection);
-  // Slingshot resolves repository ownership and supports cold reads of old editions.
-  // Read the publisher's PDS first so a just-published edition opens immediately.
-  try {
-    const identity = await getJSON(DIRECTORY,'blue.microcosm.identity.resolveMiniDoc',{identifier:did});
-    const pds = new URL(identity.pds);
-    if (pds.protocol !== 'https:' || pds.username || pds.password || pds.port || identity.did !== did) {
-      throw Error('Invalid PDS');
-    }
-    const record = await getJSON(pds.origin+'/xrpc/','com.atproto.repo.getRecord',{repo:did,collection,rkey});
-    return checkRecord(record,uri,collection);
-  } catch {
-    const record = await getJSON(DIRECTORY,'blue.microcosm.repo.getRecordByUri',{at_uri:uri});
-    return checkRecord(record,uri,collection);
-  }
+  const record = await getRecord(uri, AbortSignal.timeout(6500));
+  return checkRecord(record, uri, collection);
 }
 
 export function getEdition(value, collection = COLLECTION) {
@@ -73,8 +53,13 @@ export function getEdition(value, collection = COLLECTION) {
   return editions.get(cacheKey);
 }
 
-export function getEditionByLink(value) {
-  return getEdition(value).catch(()=>getEdition(value,LEGACY_COLLECTION));
+export async function getEditionByLink(value) {
+  let lastError;
+  for (const collection of READ_COLLECTIONS) {
+    try { return await getEdition(value, collection); }
+    catch (error) { lastError = error; }
+  }
+  throw lastError;
 }
 
 export async function editionKey(edition) {
@@ -89,27 +74,31 @@ export function rememberEdition(did,rkey,record) {
   rows.clear();
 }
 
+// Ask Plinthy's index to read a just-published edition from its owner's PDS.
+// The scheduled Jetstream sync would find it within minutes anyway.
+export function announceEdition(did, rkey) {
+  return fetch('/api/notify',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({uri:'at://'+did+'/'+COLLECTION+'/'+rkey})}).catch(()=>{});
+}
+
+// Other published editions that exhibit the same source record, from Plinthy's own index.
 export function relatedEditions(subject) {
   if (!/^at:\/\/did:/.test(subject || '')) return Promise.resolve([]);
   if (!rows.has(subject)) {
-    const lookups = READ_COLLECTIONS.map(collection => getJSON(LINKS,'blue.microcosm.links.getBacklinks',{
-      subject,source:collection+':.sourceRefs[]',limit:12
-    }));
-    const task = Promise.allSettled(lookups).then(async results=>{
-      if (results.every(result=>result.status === 'rejected')) throw Error('Backlinks unavailable');
-      const records = results.flatMap(result=>result.status === 'fulfilled' ? result.value.records || [] : []);
-      const seen = new Set();
-      const variants = await Promise.allSettled(records.filter(r=>READ_COLLECTIONS.includes(r.collection)).map(async r=>{
-        const record = await getEdition(r.did+'~'+r.rkey,r.collection);
-        const stop = record.edition.stops.findIndex(s=>s.items.some(a=>a.sourceRef===subject));
-        if (stop === -1) return null;
-        const url = editionPath(r.did,r.rkey,stop);
-        if (seen.has(url)) return null;
-        seen.add(url);
-        return {title:String(record.edition.title || 'Exhibition').slice(0,140),url};
-      }));
-      return variants.flatMap(r=>r.status === 'fulfilled' && r.value ? [r.value] : []);
-    }).catch(()=>{rows.delete(subject);return []});
+    const task = fetch('/api/backlinks?'+new URLSearchParams({subject}),{signal:AbortSignal.timeout(6500)})
+      .then(res=>{ if (!res.ok) throw Error('Index unavailable'); return res.json(); })
+      .then(data=>{
+        const seen = new Set();
+        return (data.editions || []).flatMap(row=>{
+          if (!READ_COLLECTIONS.includes(row.collection)) return [];
+          let url;
+          try { url = editionPath(row.did,row.rkey,Number.isInteger(row.stop) ? row.stop : undefined); } catch { return []; }
+          if (seen.has(url)) return [];
+          seen.add(url);
+          return [{title:String(row.title || 'Exhibition').slice(0,140),url}];
+        });
+      })
+      .catch(()=>{rows.delete(subject);return []});
     if(rows.size>=100) rows.delete(rows.keys().next().value);
     rows.set(subject,task);
   }

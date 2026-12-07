@@ -96,6 +96,12 @@ export function observeWalk(container,tour,renderVisual,renderLink,renderReferen
         body.hidden=!item.text;
         credit.querySelector('.links').innerHTML=renderLink(item);
       }
+    } else if (result.sourceStatus==='gone' || result.sourceStatus==='withheld') {
+      item.sourceStatus=result.sourceStatus;
+      article.querySelector('.walk-visual').innerHTML=renderVisual(item);
+      const credit=article.querySelector('.walk-credit');
+      if (result.sourceStatus==='gone') credit.querySelector('.credit-author').textContent='';
+      credit.querySelector('.links').innerHTML=renderLink(item);
     }
     renderReferences(item,article);
   };

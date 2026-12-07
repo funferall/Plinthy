@@ -17,26 +17,29 @@ let timer;
 function notify(s){const el=$('#toast');el.textContent=s;el.className='on';clearTimeout(timer);timer=setTimeout(()=>el.className='',2600)}
 const closeButton='<button class="iconbtn" data-do="close" aria-label="Close">'+icon('close')+'</button>';
 function modal(title,body){dialog.className='';$('#dialogbody').innerHTML='<div class="dialog"><div class="row"><h2>'+esc(title)+'</h2>'+closeButton+'</div>'+body+'</div>';if(!dialog.open)dialog.showModal()}
-const built=await fetch('exhibits.json').then(r=>{if(!r.ok)throw Error('The gallery could not load.');return r.json()}).catch(()=>[]);
+// Example tours ship as full party.funferall.plinthy.exhibition records and resolve their works live.
+const EXAMPLES=['simcluster'];
+const built=(await Promise.all(EXAMPLES.map(id=>fetch('examples/'+id+'.json').then(r=>{if(!r.ok)throw Error();return r.json()}).then(record=>{const t=restore(encode(record.edition));t.id=id;t.example=true;return t}).catch(()=>null)))).filter(Boolean);
 const publicEditions = new Map();
 let locals=read('tours',[]),saved=read('saved',[]),layout=read('layout','grid'),shared,key='',current,stopNo=0,recordNo=0,comp=false,draft,last='';
 const all=()=>[...built,...publicEditions.values(),...locals,...(shared&&!locals.some(t=>t.id===shared.id)?[shared]:[])];
 const get=id=>all().find(t=>t.id===id);
-const tourTitle=t=>t.id==='simcluster'?'Simcluster Museum Tour':t.title;
-const cover=t=>t.id==='simcluster'?'media/simcluster-22.webp':t.id==='whales'?'media/whales-51.webp':t.publicCover||t.stops.map(s=>s.items[s.lead||0]).find(a=>a?.image)?.image||t.stops.flatMap(s=>s.items).find(a=>a.image)?.image||'';
-const desc=t=>t.id==='simcluster'?'Light caught in a gravity well, synthetic voices, and cities built from Bluesky accounts.':t.description;
+const tourTitle=t=>t.title;
+const leadWork=t=>t.stops.map(s=>s.items[s.lead||0]).find(a=>a?.image)||t.stops.flatMap(s=>s.items).find(a=>a.image);
+const cover=t=>t.publicCover||t.stops.map(s=>s.items[s.lead||0]).find(a=>a?.image)?.image||t.stops.flatMap(s=>s.items).find(a=>a.image)?.image||'';
+const desc=t=>t.description;
 const date=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}):'';
 function link(t,i,j){const base=t.editionKey?'#/edition/'+encodeURIComponent(t.editionKey):t===shared?'#/open/'+key:'#/tour/'+encodeURIComponent(t.id);return base+(i===undefined?'':'/'+(i+1)+(j?'/'+(j+1):''))}
 const stopKey=(t,i)=>t.stops[i].id||String(i);
 function marked(t,i){return saved.some(m=>m.t===t.id&&m.s===stopKey(t,i))}
 function bookmark(t,i){return '<button class="bookmark" data-do="mark" data-t="'+esc(t.id)+'" data-i="'+i+'" aria-pressed="'+marked(t,i)+'" aria-label="'+(marked(t,i)?'Unsave ':'Save ')+esc(t.stops[i].title)+'">'+icon('book')+'</button>'}
 function count(){$('#counter').textContent=saved.length?' ('+saved.length+')':''}
-function card(t,i){const s=t.stops[i],a=s.items[s.lead||0]||s.items[0],art=t.id==='simcluster'&&i===0?'media/simcluster-21.webp':(a.image||s.items.find(v=>v.image)?.image);
+function card(t,i){const s=t.stops[i],a=s.items[s.lead||0]||s.items[0],art=a.image||s.items.find(v=>v.image)?.image;
 return '<article class="card"><a href="'+link(t,i)+'"><div class="thumb">'+(art?pic(art):'<div class="sampletext">'+esc((a.text||s.title).slice(0,80))+'</div>')+'<span class="stamp">Stop '+pad(i+1)+'</span></div><h3>'+esc(s.title)+'</h3><p class="sub">'+esc(a.author)+' · '+s.items.length+' '+(s.items.length===1?'record':'records')+'</p></a>'+bookmark(t,i)+'</article>'}
 function layoutSwitch(){return '<div class="switch" aria-label="Stop layout">'+['grid','list'].map(k=>'<button class="'+(k===layout?'on':'')+'" data-do="layout" data-layout="'+k+'" aria-label="'+(k==='grid'?'Gallery':'List')+' view" aria-pressed="'+(k===layout)+'">'+icon(k)+(k==='grid'?'Gallery':'List')+'</button>').join('')+'</div>'}
 function home(t){
- const sim=t.id==='simcluster',wh=t.id==='whales',other=sim?built[1]:built[0];
- main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+(sim?'Two bright bodies bending light above a checkerboard':esc(t.title))+'">':'')+'<div class="hero-inner"><div class="label">'+(sim?'Second series &nbsp;/&nbsp; Exhibition 08':wh?'Norvid Studies &nbsp;/&nbsp; Exhibition':'Independent exhibition')+'</div><h1>'+(sim?'Simcluster<br><em>Museum Tour</em>':wh?'White<br><em>Whalelikes</em>':esc(t.title))+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(sim?'<div class="artcredit">Potential well caustics · Oops! All Paperclips</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button></div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
+ const other=built.find(v=>v!==t),lead=!t.publicCover&&leadWork(t),leadStop=lead&&t.stops.find(s=>s.items.includes(lead));
+ main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(lead?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button></div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
 }
 function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
 function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);const i=t?.stops.findIndex((s,k)=>stopKey(t,k)===m.s);return t&&i>=0?card(t,i):''}).join('');
@@ -52,14 +55,12 @@ function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);cons
 function images(a){const pics=[{image:a.image,alt:a.alt},...(a.relatedImages||[]),...(a.images||[]).map(i=>({image:i.url||i.image,alt:i.alt}))];return pics.filter((p,i)=>safe(p.image)&&pics.findIndex(v=>v.image===p.image)===i)}
 function artButton(p){return '<button class="art" data-do="enlarge" data-src="'+esc(p.image)+'" data-alt="'+esc(p.alt||'Artwork')+'" aria-label="Enlarge artwork">'+pic(p.image,p.alt)+'<span class="enlarge">'+icon('expand')+'</span></button>'}
 function sourceLinks(item) {
+ if (item.sourceStatus==='gone') return '';
  const original = item.originalUrl || (!item.sourcePage && item.url);
  const label = /^https:\/\/bsky\.app\/profile\/[^/]+\/post\//.test(original)
    ? 'Open on Bluesky' : /^https:\/\/x\.com\//.test(original) ? 'Open on X' : 'Open original';
  const capture = item.sourcePage ? external(item.url,'View source capture') : '';
- const search = !original && item.sourcePage && item.url?.startsWith('media/whales-') && item.handle
-  ? external('https://x.com/search?'+new URLSearchParams({q:'from:'+item.handle.replace(/^@/,'')+(item.text?' '+item.text.trim().split(/\s+/).slice(0,5).filter(v=>!v.startsWith('@')).join(' '):''),f:'live'}),'Find on X')
-  : '';
- return external(original,label)+capture+external(item.relatedUrl,'Visit linked work')+search;
+ return external(original,label)+capture+external(item.relatedUrl,'Visit linked work');
 }
 function editButton(t, i, j) {
  const action = locals.includes(t) && !built.includes(t) ? 'editTour' : 'copyTour';
@@ -71,7 +72,13 @@ function stopLayout(stop) {
 function walkLink(t,i=0,j) {
   return link(t)+'/walk/'+(i+1)+(j===undefined?'':'/'+(j+1));
 }
+function unavailable(item) {
+  if (item.sourceStatus==='gone') return '<div class="unavailable" role="note"><p>This work is no longer available.</p><p class="sub">Its author may have deleted it. The curator’s label and commentary remain.</p></div>';
+  if (item.sourceStatus==='withheld') return '<div class="unavailable" role="note"><p>Its author limits who can see this work.</p><p class="sub">Open it on Bluesky to view it there.</p></div>';
+  return '';
+}
 function renderVisual(item) {
+  if (unavailable(item)) return unavailable(item);
   const art=images(item)[0];
   if (item.media && safe(item.media.url)) {
     return '<div class="media-box" data-media="'+esc(item.media.url)+'" data-kind="'+esc(item.media.kind)+'" data-label="'+esc(item.displayTitle||item.title||item.author)+'">'
@@ -87,7 +94,7 @@ function walkWork(t,s,i,j) {
   return '<article class="walk-work" id="work-'+(i+1)+'-'+(j+1)+'" tabindex="-1" data-stop="'+i+'" data-work="'+j+'">'
     +'<div class="walk-visual">'+renderVisual(item)+'</div><div class="walk-credit">'
     +'<div class="row"><h3>'+esc(title)+'</h3><button class="textlink" data-do="shareWork" data-i="'+i+'" data-j="'+j+'">Share work</button></div>'
-    +'<p class="sub credit-author">'+esc(item.handle||(!item.sourcePage&&item.author)||'')+'</p>'
+    +'<p class="sub credit-author">'+esc(item.sourceStatus==='gone'?'':item.handle||(!item.sourcePage&&item.author)||'')+'</p>'
     +'<p class="walk-text" '+(item.text?'':'hidden')+'>'+esc(item.text)+'</p>'
     +(item.commentary?'<section class="commentary"><h4>Curator commentary</h4><p>'+esc(item.commentary)+'</p></section>':'')
     +'<div class="links">'+links+'</div><div class="related-editions"></div>'
@@ -173,7 +180,7 @@ function arrangeWork(i,j,action,destination) {
 function reader(t,i,j){
  const s=t.stops[i];stopNo=i;recordNo=Math.max(0,Math.min(Number.isInteger(j)?j:0,s.items.length-1));const a=s.items[recordNo],p=images(a)[0],collection=s.items.flatMap(images),multi=collection.length>1;
  const others=a.sourcePage&&!a.atUri?[]:all().filter(y=>y.id!==t.id&&y.id!==t.origin&&y.origin!==t.id).flatMap(y=>y.stops.map((v,n)=>({y,n,items:v.items}))).filter(v=>v.items.some(b=>a.atUri?b.atUri===a.atUri:b.url===a.url));
- main.innerHTML='<section class="wrap reader"><div class="row reader-head"><a class="textlink" href="'+link(t)+'">'+esc(tourTitle(t))+'</a><div class="actions"><button class="btn" data-do="index" aria-label="Tour index">'+icon('list')+'Tour index</button><a class="textlink" href="'+esc(walkLink(t,i,recordNo))+'">Walk the tour</a><button class="btn" data-do="shareStop" aria-label="Share stop">'+icon('share')+'Share stop</button>'+bookmark(t,i)+'</div></div><div class="reader-title"><div class="label">Stop '+pad(i+1)+' / '+pad(t.stops.length)+'</div><h1>'+esc(s.title)+'</h1><p class="sub">'+esc(s.note)+'</p></div><div class="works"><div>'+(comp&&multi?'<div class="compare">'+collection.map(v=>'<figure>'+artButton(v)+'<figcaption>'+esc(v.alt)+'</figcaption></figure>').join('')+'</div>':p?artButton(p):'<div class="quote">'+esc(a.text||a.title||s.title)+'</div>')+(s.items.length>1?'<div class="rail" aria-label="Records in this stop">'+s.items.map((v,k)=>'<a class="mini" aria-current="'+(k===recordNo)+'" aria-label="Record '+(k+1)+' by '+esc(v.displayTitle||v.author)+'" href="'+link(t,i,k)+'">'+(pic(v.image)||pad(k+1))+'</a>').join('')+'</div>':'')+(multi?'<button class="btn" data-do="compare" aria-pressed="'+comp+'">'+icon('compare')+(comp?'View one work':'Compare images')+'</button>':'')+'</div><aside class="details"><div class="meta muted">Record '+pad(recordNo+1)+' / '+pad(s.items.length)+'</div><h2>'+esc(a.displayTitle||a.author||'Source')+'</h2>'+(a.displayTitle?'<p>'+esc(a.author)+'</p>':'')+'<p class="sub">'+esc(a.handle)+'</p>'+((p||comp)&&a.text?'<p class="record-text">'+esc(a.text)+'</p>':'')+'<p class="sub">'+esc(a.date)+'</p><div class="links">'+sourceLinks(a)+'</div>'+(others.length?'<div class="meta">Also exhibited in</div>'+others.map(v=>'<a class="textlink" href="'+link(v.y,v.n)+'">'+esc(v.y.title)+'</a>').join('<br>'):'')+(a.commentary?'<section class="commentary"><h3>Curator commentary</h3><p>'+esc(a.commentary)+'</p></section>':'')+'<div class="actions">'+editButton(t,i,recordNo)+'</div></aside></div><div class="reader-foot row"><a class="btn" href="'+link(t,i?i-1:undefined)+'">'+(i?'Previous stop':'Tour overview')+'</a><span>'+pad(i+1)+' / '+pad(t.stops.length)+'</span><a class="btn fill" href="'+link(t,i+1<t.stops.length?i+1:undefined)+'">'+(i+1<t.stops.length?'Next stop':'Finish tour')+'</a></div></section>';
+ main.innerHTML='<section class="wrap reader"><div class="row reader-head"><a class="textlink" href="'+link(t)+'">'+esc(tourTitle(t))+'</a><div class="actions"><button class="btn" data-do="index" aria-label="Tour index">'+icon('list')+'Tour index</button><a class="textlink" href="'+esc(walkLink(t,i,recordNo))+'">Walk the tour</a><button class="btn" data-do="shareStop" aria-label="Share stop">'+icon('share')+'Share stop</button>'+bookmark(t,i)+'</div></div><div class="reader-title"><div class="label">Stop '+pad(i+1)+' / '+pad(t.stops.length)+'</div><h1>'+esc(s.title)+'</h1><p class="sub">'+esc(s.note)+'</p></div><div class="works"><div>'+(comp&&multi?'<div class="compare">'+collection.map(v=>'<figure>'+artButton(v)+'<figcaption>'+esc(v.alt)+'</figcaption></figure>').join('')+'</div>':p?artButton(p):unavailable(a)?unavailable(a):'<div class="quote">'+esc(a.text||a.title||s.title)+'</div>')+(s.items.length>1?'<div class="rail" aria-label="Records in this stop">'+s.items.map((v,k)=>'<a class="mini" aria-current="'+(k===recordNo)+'" aria-label="Record '+(k+1)+' by '+esc(v.displayTitle||v.author)+'" href="'+link(t,i,k)+'">'+(pic(v.image)||pad(k+1))+'</a>').join('')+'</div>':'')+(multi?'<button class="btn" data-do="compare" aria-pressed="'+comp+'">'+icon('compare')+(comp?'View one work':'Compare images')+'</button>':'')+'</div><aside class="details"><div class="meta muted">Record '+pad(recordNo+1)+' / '+pad(s.items.length)+'</div><h2>'+esc(a.displayTitle||a.author||'Source')+'</h2>'+(a.displayTitle?'<p>'+esc(a.author)+'</p>':'')+'<p class="sub">'+esc(a.handle)+'</p>'+((p||comp)&&a.text?'<p class="record-text">'+esc(a.text)+'</p>':'')+'<p class="sub">'+esc(a.date)+'</p><div class="links">'+sourceLinks(a)+'</div>'+(others.length?'<div class="meta">Also exhibited in</div>'+others.map(v=>'<a class="textlink" href="'+link(v.y,v.n)+'">'+esc(v.y.title)+'</a>').join('<br>'):'')+(a.commentary?'<section class="commentary"><h3>Curator commentary</h3><p>'+esc(a.commentary)+'</p></section>':'')+'<div class="actions">'+editButton(t,i,recordNo)+'</div></aside></div><div class="reader-foot row"><a class="btn" href="'+link(t,i?i-1:undefined)+'">'+(i?'Previous stop':'Tour overview')+'</a><span>'+pad(i+1)+' / '+pad(t.stops.length)+'</span><a class="btn fill" href="'+link(t,i+1<t.stops.length?i+1:undefined)+'">'+(i+1<t.stops.length?'Next stop':'Finish tour')+'</a></div></section>';
 }
 function blank(){return {id:'local-'+crypto.randomUUID(),title:'Untitled exhibition',curator:signedHandle ? '@'+signedHandle : 'Independent curator',description:'',date:new Date().toISOString().slice(0,10),stops:[]}}
 function persist(t){const k=locals.findIndex(x=>x.id===t.id);if(k<0)locals.push(t);else locals[k]=t;write('tours',locals);write('currentDraft',t.id)}
@@ -207,8 +214,8 @@ function restoreItem(data) {
  if (capture) {
   const [tourId,stopIndex,itemIndex] = capture;
   const archived = built.find(t=>t.id===tourId)?.stops[stopIndex]?.items[itemIndex];
-  if (!archived) throw Error('Unknown source capture');
-  item = {...archived,capture};
+  item = archived?.input ? {...fallbackItem(archived.input),input:archived.input}
+   : {kind:'Archived capture',title:'',author:'',url:'',text:'',image:'',alt:'',sourceStatus:'gone',capture};
  } else {
   item = {...fallbackItem(data.input),input:data.input};
  }
@@ -222,16 +229,15 @@ function encode(obj){return btoa(Array.from(new TextEncoder().encode(JSON.string
 function restore(k){if(!k||k.length>120000)throw Error();const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));if(![1,2,3].includes(d.v)||!Array.isArray(d.stops)||!d.stops.length||d.stops.length>80)throw Error();let hash=2166136261;for(const c of k)hash=Math.imul(hash^c.charCodeAt(0),16777619);const str=(v,n)=>String(v||'').slice(0,n);
 return {id:'edition-'+(hash>>>0).toString(36),origin:str(d.id,80),title:str(d.title,140),curator:str(d.curator,140),date:str(d.date,10),description:str(d.description,350),stops:d.stops.map(s=>{const entries=d.v===1?s.links?.map(input=>({input})):s.items;if(!Array.isArray(entries)||!entries.length||entries.length>50)throw Error();return {title:str(s.title,140),note:str(s.note,800),layout:stopLayout(s),lead:Number.isInteger(s.lead)&&entries[s.lead]?s.lead:0,items:entries.map(restoreItem)}})}}
 function share(t,i,j,walk=false){const u=new URL(location.origin+'/');if(t.editionKey){const [did,rkey]=t.editionKey.split('~');const url=editionPath(did,rkey,i,j);u.search=new URL(url,location.origin).search}
- else if(built.includes(t)||t===shared)u.hash=walk?walkLink(t,i,j):link(t,i,j);else{const token=encode(serial(t));if(token.length>120000){notify('This edition is too large for a portable link. Split it into smaller tours.');return}u.hash='#/open/'+token+(walk?'/walk':'')+(i!==undefined?'/'+(i+1)+(j!==undefined?'/'+(j+1):''):'')}
+ else if(built.includes(t)){u.searchParams.set('x',t.id);if(i!==undefined)u.searchParams.set('s',String(i+1));if(j!==undefined)u.searchParams.set('w',String(j+1))}
+ else if(t===shared)u.hash=walk?walkLink(t,i,j):link(t,i,j);else{const token=encode(serial(t));if(token.length>120000){notify('This edition is too large for a portable link. Split it into smaller tours.');return}u.hash='#/open/'+token+(walk?'/walk':'')+(i!==undefined?'/'+(i+1)+(j!==undefined?'/'+(j+1):''):'')}
  modal(i===undefined?'Share exhibition':'Share this stop','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(u.href)+'"></label><button class="btn fill" data-do="copy">Copy link</button>');$('#shareurl').select()}
 let editTarget;
 function openEditor(t, i, j, copy) {
  let editable = t;
  if (copy) {
   editable = {...blank(),title:t.title+' — annotated edition',description:t.description,
-   stops:t.stops.map((s,index)=>({...s,id:crypto.randomUUID(),items:s.items.map((a,k)=>({
-     ...a,...(built.includes(t)?{capture:[t.id,index,k]}:{})
-   }))}))};
+   stops:t.stops.map((s,index)=>({...s,id:crypto.randomUUID(),items:s.items.map(a=>({...a}))}))};
  }
  persist(editable);
  editTarget = {i,j};
@@ -355,8 +361,7 @@ function restorePublished(record,key) {
   t.id='public-'+key;
   t.editionKey=key;
   const coverUrl = safe(record.edition.cover);
-  const legacyAsset = 'https://vitrine-simcluster.funferall.chatgpt.site/media/';
-  t.publicCover = coverUrl.startsWith(legacyAsset) ? safe('media/'+coverUrl.slice(legacyAsset.length)) : coverUrl;
+  t.publicCover = coverUrl.includes('.chatgpt.site/') ? '' : coverUrl;
   publicEditions.set(key,t);
   return t;
 }
@@ -367,7 +372,8 @@ async function route() {
   if(dialog.open)dialog.close();
   const params=new URLSearchParams(location.search);
   const viewPath=location.hash.startsWith('#/') ? location.hash.slice(2) :
-    params.has('e') ? ['edition',encodeURIComponent(params.get('e')),'walk',params.get('s')||1,params.get('w')||''].join('/') : '';
+    params.has('e') ? ['edition',encodeURIComponent(params.get('e')),'walk',params.get('s')||1,params.get('w')||''].join('/') :
+    params.has('x') ? ['tour',encodeURIComponent(params.get('x')),'walk',params.get('s')||1,params.get('w')||''].join('/') : '';
   const [view,encodedId,position,stopOrItem,workIndex]=viewPath.split('/');
   const isWalk=position==='walk';
   const pageKey=[view,encodedId,isWalk?'walk':position].join('/');
@@ -569,6 +575,7 @@ dialog.addEventListener('close', () => {
  pendingSearch?.abort();
 });
 
+for (const t of built) enrich(t,t.stops,false);
 const oauthReturn = /^#(?:code|state|error|iss)=/.test(location.hash);
 if (oauthReturn || localStorage.getItem('plinthy.oauthAttempted')) {
  auth().then(m=>m.restoreAccount()).catch(()=>notify('Bluesky sign-in could not be restored.')).finally(route);

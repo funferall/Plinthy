@@ -1,0 +1,162 @@
+import {COLLECTIONS, DID, RKEY, SUBJECT, findEdition} from './atproto.js';
+import {refresh, syncJetstream, reconcile, backlinks, getState} from './indexer.js';
+import {renderCard, leadImage} from './og.js';
+
+const DAILY = '17 4 * * *';
+const CARD_VERSION = '1';
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {status, headers:{'content-type':'application/json; charset=utf-8', 'cache-control':'no-store', ...headers}});
+}
+
+function stopParam(url, edition) {
+  const n = Number(url.searchParams.get('s'));
+  return Number.isInteger(n) && n >= 1 && n <= edition.stops.length ? n - 1 : undefined;
+}
+
+// Edition records are immutable (their rkey is a content hash) but can be deleted, so cache briefly.
+async function cachedEdition(origin, key, ctx) {
+  const cacheKey = new Request(`${origin}/__cache/edition/${encodeURIComponent(key)}`);
+  const hit = await caches.default.match(cacheKey);
+  if (hit) return hit.json();
+  const found = await findEdition(key);
+  ctx.waitUntil(caches.default.put(cacheKey, new Response(JSON.stringify(found), {headers:{'cache-control':`public, max-age=${found ? 600 : 60}`}})));
+  return found;
+}
+
+function describe(found, stopIndex) {
+  const edition = found.value.edition;
+  const stop = stopIndex === undefined ? undefined : edition.stops[stopIndex];
+  const curator = String(edition.curator || '').trim();
+  const count = edition.stops.length + (edition.stops.length === 1 ? ' stop' : ' stops');
+  return {
+    edition, stop, curator,
+    title: stop ? String(stop.title || 'Stop ' + (stopIndex + 1)) : String(edition.title || 'Untitled exhibition'),
+    description: String((stop ? stop.note : edition.description) || (curator ? `An exhibition curated by ${curator} on Plinthy.` : 'An exhibition on Plinthy.')).slice(0, 300),
+    label: stop ? `Stop ${String(stopIndex + 1).padStart(2, '0')} / ${String(edition.stops.length).padStart(2, '0')}` : `Exhibition · ${count}`,
+    context: stop ? String(edition.title || '') : '',
+    footer: [curator && `Curated by ${curator}`, 'plinthy.funferall.party'].filter(Boolean).join('   ·   '),
+  };
+}
+
+function setContent(value) {
+  return {element(el) { el.setAttribute('content', value); }};
+}
+
+async function exampleRecord(env, origin, id) {
+  if (!/^[a-z0-9-]{1,40}$/.test(id || '')) return null;
+  const asset = await env.ASSETS.fetch(new Request(origin + '/examples/' + id + '.json'));
+  return asset.ok ? {value: await asset.json()} : null;
+}
+
+async function page(request, env, ctx, url) {
+  const res = await env.ASSETS.fetch(request);
+  const key = url.searchParams.get('e'), example = url.searchParams.get('x');
+  if (!(key || example) || !res.ok || !(res.headers.get('content-type') || '').includes('text/html')) return res;
+  let found;
+  try { found = key ? await cachedEdition(url.origin, key, ctx) : await exampleRecord(env, url.origin, example); }
+  catch (error) { console.warn('edition lookup failed', key || example, String(error)); }
+  if (!found) return res;
+  const stopIndex = stopParam(url, found.value.edition);
+  const info = describe(found, stopIndex);
+  // Share tags need absolute https URLs; wrangler dev reports the custom domain as http.
+  const site = url.hostname === 'plinthy.funferall.party' ? 'https://plinthy.funferall.party' : url.origin;
+  const share = new URL('/', site);
+  share.searchParams.set(key ? 'e' : 'x', key || example);
+  if (stopIndex !== undefined) share.searchParams.set('s', String(stopIndex + 1));
+  const cardPath = key ? `/og/e/${encodeURIComponent(key)}.png` : `/og/x/${example}.png`;
+  const image = `${site}${cardPath}?${new URLSearchParams({...(stopIndex !== undefined ? {s:String(stopIndex + 1)} : {}), v:CARD_VERSION})}`;
+  const title = info.stop ? `${info.title} — ${info.edition.title}` : info.title;
+  const out = new HTMLRewriter()
+    .on('title', {element(el) { el.setInnerContent(title + ' · Plinthy'); }})
+    .on('meta[name="description"]', setContent(info.description))
+    .on('meta[property="og:type"]', setContent('article'))
+    .on('meta[property="og:title"]', setContent(title))
+    .on('meta[property="og:description"]', setContent(info.description))
+    .on('meta[property="og:url"]', setContent(share.href.replace(/%3A/gi, ':')))
+    .on('meta[property="og:image"]', setContent(image))
+    .transform(res);
+  const headers = new Headers(out.headers);
+  headers.set('cache-control', 'public, max-age=300');
+  return new Response(out.body, {status:out.status, headers});
+}
+
+async function card(request, env, ctx, url) {
+  const cacheKey = new Request(url.href);
+  const hit = await caches.default.match(cacheKey);
+  if (hit) return hit;
+  let res;
+  if (url.pathname === '/og/site.png') {
+    res = await renderCard(env, ctx, url.origin, {title:'Exhibitions on the open social web', label:'Curated tours from Bluesky and ATProto', footer:'Walk tours of posts, art and experiments · plinthy.funferall.party'});
+  } else if (/^\/og\/x\/[a-z0-9-]+\.png$/.test(url.pathname)) {
+    // Bundled example tours (dist/examples/*.json) are full exhibition records too.
+    const found = await exampleRecord(env, url.origin, url.pathname.slice(6, -4));
+    if (!found) return new Response('Not found', {status:404});
+    const stopIndex = stopParam(url, found.value.edition);
+    res = await renderCard(env, ctx, url.origin, {...describe(found, stopIndex), image: await leadImage(found.value.edition, stopIndex)});
+  } else {
+    const match = /^\/og\/e\/([^/]+)\.png$/.exec(url.pathname);
+    const key = match && decodeURIComponent(match[1]);
+    const found = key && await cachedEdition(url.origin, key, ctx);
+    if (!found) return new Response('Not found', {status:404});
+    const stopIndex = stopParam(url, found.value.edition);
+    const info = describe(found, stopIndex);
+    const image = await leadImage(found.value.edition, stopIndex);
+    res = await renderCard(env, ctx, url.origin, {...info, image});
+  }
+  const headers = new Headers(res.headers);
+  headers.set('content-type', 'image/png');
+  headers.set('cache-control', 'public, max-age=21600');
+  const response = new Response(res.body, {status:res.status, headers});
+  if (response.ok) ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+  return response;
+}
+
+async function notify(request, env) {
+  if (request.method !== 'POST') return json({error:'Method not allowed'}, 405, {allow:'POST'});
+  const text = await request.text();
+  if (text.length > 2000) return json({error:'Too large'}, 413);
+  let uri;
+  try { uri = JSON.parse(text).uri; } catch { return json({error:'Invalid JSON'}, 400); }
+  const match = /^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(typeof uri === 'string' ? uri : '');
+  if (!match || !DID.test(match[1]) || !COLLECTIONS.includes(match[2]) || !RKEY.test(match[3])) return json({error:'Expected an exhibition at:// URI'}, 400);
+  try {
+    return json(await refresh(env, match[1], match[2], match[3]));
+  } catch (error) {
+    console.warn('notify failed', uri, String(error));
+    return json({error:'Could not read the record from its PDS'}, 502);
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/backlinks') {
+      const subject = url.searchParams.get('subject') || '';
+      if (!SUBJECT.test(subject) || subject.length > 600) return json({error:'Expected an at:// URI with a DID'}, 400);
+      return json({editions: await backlinks(env, subject)}, 200, {'cache-control':'public, max-age=60'});
+    }
+    if (url.pathname === '/api/notify') return notify(request, env);
+    if (url.pathname === '/api/status') {
+      return json({cursor: await getState(env, 'jetstream_cursor'), reconciledAt: await getState(env, 'reconciled_at'),
+        editions: (await env.DB.prepare('SELECT COUNT(*) AS n FROM editions').first())?.n ?? 0});
+    }
+    if (url.pathname.startsWith('/og/')) {
+      try { return await card(request, env, ctx, url); }
+      catch (error) {
+        console.error('card failed', url.pathname, error?.stack || String(error));
+        if (url.pathname === '/og/site.png') return new Response('Card unavailable', {status:503});
+        return Response.redirect(url.origin + '/og/site.png', 302);
+      }
+    }
+    if (url.pathname === '/' || url.pathname === '/index.html') return page(request, env, ctx, url);
+    return env.ASSETS.fetch(request);
+  },
+
+  async scheduled(event, env) {
+    if (event.cron === DAILY || !(await getState(env, 'reconciled_at'))) {
+      console.log('reconcile', JSON.stringify(await reconcile(env)));
+    }
+    if (event.cron !== DAILY) console.log('jetstream', JSON.stringify(await syncJetstream(env)));
+  },
+};

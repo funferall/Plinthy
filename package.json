@@ -1,0 +1,15 @@
+{
+  "name": "plinthy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  },
+  "dependencies": {
+    "@cf-wasm/og": "^0.5.0"
+  }
+}

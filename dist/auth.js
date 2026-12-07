@@ -1,4 +1,4 @@
-import {COLLECTION,PUBLISH_SCOPE,editionKey,rememberEdition} from './editions.js';
+import {COLLECTION,PUBLISH_SCOPE,editionKey,rememberEdition,announceEdition} from './editions.js';
 const api = 'https://public.api.bsky.app/xrpc/';
 let clientPromise;
 let session;
@@ -122,6 +122,7 @@ export async function publishEdition(edition) {
     if (saved.uri!==uri) throw Error('Publication could not be confirmed.');
     rememberEdition(signedSession.sub,rkey,record);
   }
+  announceEdition(signedSession.sub,rkey);
   return {did:signedSession.sub,rkey};
 }
 
