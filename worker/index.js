@@ -1,6 +1,7 @@
 import {COLLECTIONS, DID, RKEY, SUBJECT, findEdition} from './atproto.js';
 import {refresh, syncJetstream, reconcile, backlinks, getState} from './indexer.js';
 import {renderCard, leadImage} from './og.js';
+import {blocks, publicBlocklist, editionBlocked, admin} from './moderation.js';
 
 const DAILY = '17 4 * * *';
 const CARD_VERSION = '1';
@@ -57,6 +58,8 @@ async function page(request, env, ctx, url) {
   try { found = key ? await cachedEdition(url.origin, key, ctx) : await exampleRecord(env, url.origin, example); }
   catch (error) { console.warn('edition lookup failed', key || example, String(error)); }
   if (!found) return res;
+  // Blocked exhibitions get the generic page tags: no title, description or card on this domain.
+  if (key && await editionBlocked(env, found.did, found.rkey)) return res;
   const stopIndex = stopParam(url, found.value.edition);
   const info = describe(found, stopIndex);
   // Share tags need absolute https URLs; wrangler dev reports the custom domain as http.
@@ -82,6 +85,9 @@ async function page(request, env, ctx, url) {
 }
 
 async function card(request, env, ctx, url) {
+  // Check moderation before the cache, so a blocked exhibition's card stops being served at once.
+  const edition = /^\/og\/e\/(did:[a-z]+:[a-zA-Z0-9.:%-]+)~([a-zA-Z0-9._-]{1,120})\.png$/.exec(decodeURIComponent(url.pathname));
+  if (edition && await editionBlocked(env, edition[1], edition[2])) return new Response('Not found', {status:404});
   const cacheKey = new Request(url.href);
   const hit = await caches.default.match(cacheKey);
   if (hit) return hit;
@@ -93,7 +99,7 @@ async function card(request, env, ctx, url) {
     const found = await exampleRecord(env, url.origin, url.pathname.slice(6, -4));
     if (!found) return new Response('Not found', {status:404});
     const stopIndex = stopParam(url, found.value.edition);
-    res = await renderCard(env, ctx, url.origin, {...describe(found, stopIndex), image: await leadImage(found.value.edition, stopIndex)});
+    res = await renderCard(env, ctx, url.origin, {...describe(found, stopIndex), image: await leadImage(found.value.edition, stopIndex, await blocks(env))});
   } else {
     const match = /^\/og\/e\/([^/]+)\.png$/.exec(url.pathname);
     const key = match && decodeURIComponent(match[1]);
@@ -101,7 +107,7 @@ async function card(request, env, ctx, url) {
     if (!found) return new Response('Not found', {status:404});
     const stopIndex = stopParam(url, found.value.edition);
     const info = describe(found, stopIndex);
-    const image = await leadImage(found.value.edition, stopIndex);
+    const image = await leadImage(found.value.edition, stopIndex, await blocks(env));
     res = await renderCard(env, ctx, url.origin, {...info, image});
   }
   const headers = new Headers(res.headers);
@@ -137,6 +143,8 @@ export default {
       return json({editions: await backlinks(env, subject)}, 200, {'cache-control':'public, max-age=60'});
     }
     if (url.pathname === '/api/notify') return notify(request, env);
+    if (url.pathname === '/api/blocklist') return json(await publicBlocklist(env), 200, {'cache-control':'public, max-age=60'});
+    if (url.pathname === '/api/admin/blocks') return admin(request, env, json);
     if (url.pathname === '/api/status') {
       return json({cursor: await getState(env, 'jetstream_cursor'), reconciledAt: await getState(env, 'reconciled_at'),
         editions: (await env.DB.prepare('SELECT COUNT(*) AS n FROM editions').first())?.n ?? 0});

@@ -1,6 +1,8 @@
 import {observeWalk,resetWalk,playMedia} from './walk.js';
 import {getEditionByLink,editionPath,relatedEditions} from './editions.js';
 import {fallbackItem,resolveItem} from './resolver.js';
+import {postCard} from './post.js';
+import {editionBlocked,draftBlocked} from './moderation.js';
 const $=s=>document.querySelector(s);
 let signedHandle = '';
 const main=$('#content'), dialog=$('#dialog');
@@ -48,6 +50,7 @@ function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);cons
    const unknown=[...new Set(saved.map(m=>m.t).filter(id=>id.startsWith('public-')&&!get(id)))];
    Promise.allSettled(unknown.map(async id=>{
      const key=id.slice(7);
+     if(await editionBlocked(key)) return;
      restorePublished(await getEditionByLink(key),key);
    })).then(()=>{if(unknown.length && location.hash==='#/saved') shelf(false)});
  }
@@ -55,12 +58,13 @@ function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);cons
 function images(a){const pics=[{image:a.image,alt:a.alt},...(a.relatedImages||[]),...(a.images||[]).map(i=>({image:i.url||i.image,alt:i.alt}))];return pics.filter((p,i)=>safe(p.image)&&pics.findIndex(v=>v.image===p.image)===i)}
 function artButton(p){return '<button class="art" data-do="enlarge" data-src="'+esc(p.image)+'" data-alt="'+esc(p.alt||'Artwork')+'" aria-label="Enlarge artwork">'+pic(p.image,p.alt)+'<span class="enlarge">'+icon('expand')+'</span></button>'}
 function sourceLinks(item) {
- if (item.sourceStatus==='gone') return '';
+ if (item.sourceStatus==='gone'||item.sourceStatus==='removed') return '';
  const original = item.originalUrl || (!item.sourcePage && item.url);
  const label = /^https:\/\/bsky\.app\/profile\/[^/]+\/post\//.test(original)
    ? 'Open on Bluesky' : /^https:\/\/x\.com\//.test(original) ? 'Open on X' : 'Open original';
  const capture = item.sourcePage ? external(item.url,'View source capture') : '';
- return external(original,label)+capture+external(item.relatedUrl,'Visit linked work');
+ // Posts show their link card in the post itself.
+ return external(original,label)+capture+(item.post?.external?'':external(item.relatedUrl,'Visit linked work'));
 }
 function editButton(t, i, j) {
  const action = locals.includes(t) && !built.includes(t) ? 'editTour' : 'copyTour';
@@ -75,11 +79,14 @@ function walkLink(t,i=0,j) {
 function unavailable(item) {
   if (item.sourceStatus==='gone') return '<div class="unavailable" role="note"><p>This work is no longer available.</p><p class="sub">Its author may have deleted it. The curator’s label and commentary remain.</p></div>';
   if (item.sourceStatus==='withheld') return '<div class="unavailable" role="note"><p>Its author limits who can see this work.</p><p class="sub">Open it on Bluesky to view it there.</p></div>';
+  if (item.sourceStatus==='removed') return '<div class="unavailable" role="note"><p>This work isn’t shown on Plinthy.</p><p class="sub">It was removed by the site’s moderation.</p></div>';
   return '';
 }
 function renderVisual(item) {
   if (unavailable(item)) return unavailable(item);
-  const art=images(item)[0];
+  const set=images(item);
+  const art=set[0];
+  if (!item.media && set.length>1) return '<div class="art-set n'+Math.min(set.length,4)+'">'+set.slice(0,4).map(artButton).join('')+'</div>';
   if (item.media && safe(item.media.url)) {
     return '<div class="media-box" data-media="'+esc(item.media.url)+'" data-kind="'+esc(item.media.kind)+'" data-label="'+esc(item.displayTitle||item.title||item.author)+'">'
       +'<button class="play-media" data-do="playMedia">'+(art?pic(art.image,art.alt):'')+'<span>'+icon('play')+' Play '+(item.media.kind==='audio'?'audio':'video')+'</span></button>'
@@ -87,18 +94,21 @@ function renderVisual(item) {
   }
   return art ? artButton(art) : '';
 }
-function walkWork(t,s,i,j) {
-  const item=s.items[j];
-  const title=item.displayTitle || (!item.sourcePage && item.title) || item.author || 'Exhibit';
-  const links=sourceLinks(item);
-  return '<article class="walk-work" id="work-'+(i+1)+'-'+(j+1)+'" tabindex="-1" data-stop="'+i+'" data-work="'+j+'">'
-    +'<div class="walk-visual">'+renderVisual(item)+'</div><div class="walk-credit">'
-    +'<div class="row"><h3>'+esc(title)+'</h3><button class="textlink" data-do="shareWork" data-i="'+i+'" data-j="'+j+'">Share work</button></div>'
-    +'<p class="sub credit-author">'+esc(item.sourceStatus==='gone'?'':item.handle||(!item.sourcePage&&item.author)||'')+'</p>'
-    +'<p class="walk-text" '+(item.text?'':'hidden')+'>'+esc(item.text)+'</p>'
+// The caption beside a work: the curator's label, the source (as a Bluesky-style card for posts),
+// commentary and links. Rebuilt in place once the work has been looked up.
+function credit(t,item,i,j) {
+  const card=!unavailable(item)&&postCard(item);
+  const title=item.displayTitle || (card?'':(!item.sourcePage && item.title) || item.author) || (card?'':'Exhibit');
+  const plain=unavailable(item)?'':item.handle||(!item.sourcePage&&item.author)||'';
+  return '<div class="row">'+(title?'<h3>'+esc(title)+'</h3>':'<span></span>')+'<button class="textlink" data-do="shareWork" data-i="'+i+'" data-j="'+j+'">Share work</button></div>'
+    +(card||('<p class="sub credit-author">'+esc(plain)+'</p>'+(item.text&&!unavailable(item)?'<p class="walk-text">'+esc(item.text)+'</p>':'')))
     +(item.commentary?'<section class="commentary"><h4>Curator commentary</h4><p>'+esc(item.commentary)+'</p></section>':'')
-    +'<div class="links">'+links+'</div><div class="related-editions"></div>'
-    +editButton(t,i,j)+'</div></article>';
+    +'<div class="links">'+sourceLinks(item)+'</div><div class="related-editions"></div>'
+    +editButton(t,i,j);
+}
+function walkWork(t,s,i,j) {
+  return '<article class="walk-work" id="work-'+(i+1)+'-'+(j+1)+'" tabindex="-1" data-stop="'+i+'" data-work="'+j+'">'
+    +'<div class="walk-visual">'+renderVisual(s.items[j])+'</div><div class="walk-credit">'+credit(t,s.items[j],i,j)+'</div></article>';
 }
 function relatedWork(t,item,container) {
   if (!item.atUri) return;
@@ -125,7 +135,7 @@ function tourWalk(t,i,j) {
     +'<label class="walk-mobile">Jump to stop<select id="jump-stop">'+t.stops.map((s,n)=>'<option value="'+n+'">'+pad(n+1)+' · '+esc(s.title)+'</option>').join('')+'</select></label>'
     +'<div class="walk-body"><aside class="walk-index" aria-label="Exhibition stops"><h2>Stops</h2>'+index+'</aside><div>'+sections+'</div></div></div>';
   const walk=$('.walk');
-  observeWalk(walk,t,renderVisual,sourceLinks,(a,el)=>relatedWork(t,a,el));
+  observeWalk(walk,t,renderVisual,(a,n,k)=>credit(t,a,n,k),(a,el)=>relatedWork(t,a,el));
   jumpToWork(i,j);
 }
 function jumpToWork(i,j) {
@@ -177,10 +187,16 @@ function arrangeWork(i,j,action,destination) {
   focusEditor();
 }
 
+function readerSource(a,p){
+ const card=!unavailable(a)&&postCard(a);
+ if(card)return (a.displayTitle?'<h2>'+esc(a.displayTitle)+'</h2>':'')+card;
+ if(unavailable(a))return '<h2>'+esc(a.displayTitle||'Unavailable work')+'</h2>';
+ return '<h2>'+esc(a.displayTitle||a.author||'Source')+'</h2>'+(a.displayTitle?'<p>'+esc(a.author)+'</p>':'')+'<p class="sub">'+esc(a.handle)+'</p>'+((p||comp)&&a.text?'<p class="record-text">'+esc(a.text)+'</p>':'')+'<p class="sub">'+esc(a.date)+'</p>';
+}
 function reader(t,i,j){
  const s=t.stops[i];stopNo=i;recordNo=Math.max(0,Math.min(Number.isInteger(j)?j:0,s.items.length-1));const a=s.items[recordNo],p=images(a)[0],collection=s.items.flatMap(images),multi=collection.length>1;
  const others=a.sourcePage&&!a.atUri?[]:all().filter(y=>y.id!==t.id&&y.id!==t.origin&&y.origin!==t.id).flatMap(y=>y.stops.map((v,n)=>({y,n,items:v.items}))).filter(v=>v.items.some(b=>a.atUri?b.atUri===a.atUri:b.url===a.url));
- main.innerHTML='<section class="wrap reader"><div class="row reader-head"><a class="textlink" href="'+link(t)+'">'+esc(tourTitle(t))+'</a><div class="actions"><button class="btn" data-do="index" aria-label="Tour index">'+icon('list')+'Tour index</button><a class="textlink" href="'+esc(walkLink(t,i,recordNo))+'">Walk the tour</a><button class="btn" data-do="shareStop" aria-label="Share stop">'+icon('share')+'Share stop</button>'+bookmark(t,i)+'</div></div><div class="reader-title"><div class="label">Stop '+pad(i+1)+' / '+pad(t.stops.length)+'</div><h1>'+esc(s.title)+'</h1><p class="sub">'+esc(s.note)+'</p></div><div class="works"><div>'+(comp&&multi?'<div class="compare">'+collection.map(v=>'<figure>'+artButton(v)+'<figcaption>'+esc(v.alt)+'</figcaption></figure>').join('')+'</div>':p?artButton(p):unavailable(a)?unavailable(a):'<div class="quote">'+esc(a.text||a.title||s.title)+'</div>')+(s.items.length>1?'<div class="rail" aria-label="Records in this stop">'+s.items.map((v,k)=>'<a class="mini" aria-current="'+(k===recordNo)+'" aria-label="Record '+(k+1)+' by '+esc(v.displayTitle||v.author)+'" href="'+link(t,i,k)+'">'+(pic(v.image)||pad(k+1))+'</a>').join('')+'</div>':'')+(multi?'<button class="btn" data-do="compare" aria-pressed="'+comp+'">'+icon('compare')+(comp?'View one work':'Compare images')+'</button>':'')+'</div><aside class="details"><div class="meta muted">Record '+pad(recordNo+1)+' / '+pad(s.items.length)+'</div><h2>'+esc(a.displayTitle||a.author||'Source')+'</h2>'+(a.displayTitle?'<p>'+esc(a.author)+'</p>':'')+'<p class="sub">'+esc(a.handle)+'</p>'+((p||comp)&&a.text?'<p class="record-text">'+esc(a.text)+'</p>':'')+'<p class="sub">'+esc(a.date)+'</p><div class="links">'+sourceLinks(a)+'</div>'+(others.length?'<div class="meta">Also exhibited in</div>'+others.map(v=>'<a class="textlink" href="'+link(v.y,v.n)+'">'+esc(v.y.title)+'</a>').join('<br>'):'')+(a.commentary?'<section class="commentary"><h3>Curator commentary</h3><p>'+esc(a.commentary)+'</p></section>':'')+'<div class="actions">'+editButton(t,i,recordNo)+'</div></aside></div><div class="reader-foot row"><a class="btn" href="'+link(t,i?i-1:undefined)+'">'+(i?'Previous stop':'Tour overview')+'</a><span>'+pad(i+1)+' / '+pad(t.stops.length)+'</span><a class="btn fill" href="'+link(t,i+1<t.stops.length?i+1:undefined)+'">'+(i+1<t.stops.length?'Next stop':'Finish tour')+'</a></div></section>';
+ main.innerHTML='<section class="wrap reader"><div class="row reader-head"><a class="textlink" href="'+link(t)+'">'+esc(tourTitle(t))+'</a><div class="actions"><button class="btn" data-do="index" aria-label="Tour index">'+icon('list')+'Tour index</button><a class="textlink" href="'+esc(walkLink(t,i,recordNo))+'">Walk the tour</a><button class="btn" data-do="shareStop" aria-label="Share stop">'+icon('share')+'Share stop</button>'+bookmark(t,i)+'</div></div><div class="reader-title"><div class="label">Stop '+pad(i+1)+' / '+pad(t.stops.length)+'</div><h1>'+esc(s.title)+'</h1><p class="sub">'+esc(s.note)+'</p></div><div class="works"><div>'+(comp&&multi?'<div class="compare">'+collection.map(v=>'<figure>'+artButton(v)+'<figcaption>'+esc(v.alt)+'</figcaption></figure>').join('')+'</div>':renderVisual(a)?renderVisual(a):'<div class="quote">'+esc(a.text||a.title||s.title)+'</div>')+(s.items.length>1?'<div class="rail" aria-label="Records in this stop">'+s.items.map((v,k)=>'<a class="mini" aria-current="'+(k===recordNo)+'" aria-label="Record '+(k+1)+' by '+esc(v.displayTitle||v.author)+'" href="'+link(t,i,k)+'">'+(pic(v.image)||pad(k+1))+'</a>').join('')+'</div>':'')+(multi?'<button class="btn" data-do="compare" aria-pressed="'+comp+'">'+icon('compare')+(comp?'View one work':'Compare images')+'</button>':'')+'</div><aside class="details"><div class="meta muted">Record '+pad(recordNo+1)+' / '+pad(s.items.length)+'</div>'+readerSource(a,p)+'<div class="links">'+sourceLinks(a)+'</div>'+(others.length?'<div class="meta">Also exhibited in</div>'+others.map(v=>'<a class="textlink" href="'+link(v.y,v.n)+'">'+esc(v.y.title)+'</a>').join('<br>'):'')+(a.commentary?'<section class="commentary"><h3>Curator commentary</h3><p>'+esc(a.commentary)+'</p></section>':'')+'<div class="actions">'+editButton(t,i,recordNo)+'</div></aside></div><div class="reader-foot row"><a class="btn" href="'+link(t,i?i-1:undefined)+'">'+(i?'Previous stop':'Tour overview')+'</a><span>'+pad(i+1)+' / '+pad(t.stops.length)+'</span><a class="btn fill" href="'+link(t,i+1<t.stops.length?i+1:undefined)+'">'+(i+1<t.stops.length?'Next stop':'Finish tour')+'</a></div></section>';
 }
 function blank(){return {id:'local-'+crypto.randomUUID(),title:'Untitled exhibition',curator:signedHandle ? '@'+signedHandle : 'Independent curator',description:'',date:new Date().toISOString().slice(0,10),stops:[]}}
 function persist(t){const k=locals.findIndex(x=>x.id===t.id);if(k<0)locals.push(t);else locals[k]=t;write('tours',locals);write('currentDraft',t.id)}
@@ -193,13 +209,41 @@ function itemFields(item, stopIndex, itemIndex) {
   + '<label class="field">Curator commentary<textarea data-entry="commentary"'+attrs+' rows="4" maxlength="1600">'+esc(item.commentary)+'</textarea></label>'
   + '<div class="links">'+sourceLinks(item)+'</div>'+itemControls(stopIndex,itemIndex)+'</details>';
 }
-function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Your first stop will appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button></div><p class="sub">Draft saved on this device.</p>':''}
+function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Your first stop will appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button></div><p class="sub">Draft saved on this device.</p>':'';refreshAddMode()}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
- main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<label class="field">Source links<small>One link per line. Leave a blank line between stops. Paste Bluesky posts, Standard.site articles, AT URIs, or web links.</small><textarea id="paste" rows="6" placeholder="https://bsky.app/profile/…/post/…&#10;https://…&#10;&#10;at://…"></textarea></label><p class="error" id="error" role="alert"></p><div class="actions"><button class="btn fill" data-do="add">Add stops</button><button class="textlink" data-do="example">Try example links</button></div></div><aside class="panel"><div class="row"><h2>Tour sequence</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
+ main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<label class="field">Links<small>One link per line: Bluesky posts, Standard.site articles, at:// URIs or web pages.</small><textarea id="paste" rows="6" placeholder="https://bsky.app/profile/…/post/…&#10;https://bsky.app/profile/…/post/…&#10;at://…"></textarea></label><label class="field">Add them as<select id="addMode">'+addModeOptions('each')+'</select></label><p class="sub add-preview" id="addPreview" role="status"></p><p class="error" id="error" role="alert"></p><div class="actions"><button class="btn fill" data-do="add">Add to tour</button><button class="textlink" data-do="example">Try example links</button></div></div><aside class="panel"><div class="row"><h2>Tour sequence</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
 }
 const examples=['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k','','at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u'].join('\n');
 async function enrich(t,stops,isLocal){for(const s of stops){await Promise.all(s.items.map(async a=>{if(a.input)Object.assign(a,await resolveItem(a.input))}));if(s.autoTitle){s.title=s.items[0].title||s.title;delete s.autoTitle}if(isLocal)write('tours',locals);if(t===current&&!dialog.open){if($('.reader'))reader(t,stopNo,recordNo);else if($('.hero'))home(t)}if($('#sequence')&&draft===t&&!$('#sequence details[open]'))sequence()}}
-function add(){const box=$('#paste'),err=$('#error');err.textContent='';try{if(!box.value.trim())throw Error('Paste a link to add a stop.');const groups=box.value.trim().split(/\n[ \t]*\n+/).map(g=>g.split('\n').map(v=>v.trim()).filter(Boolean));if(groups.length+draft.stops.length>80||groups.some(g=>g.length>50))throw Error('Each tour supports up to 80 stops and 50 links per stop.');const stops=groups.map(g=>{const items=g.map(input=>({...fallbackItem(input),input}));return {id:crypto.randomUUID(),title:items[0].title,autoTitle:true,note:'',items}});draft.stops.push(...stops);persist(draft);box.value='';sequence();notify('Added '+stops.length+(stops.length===1?' stop':' stops'));enrich(draft,stops,true)}catch(e){err.textContent=e.message;box.focus()}}
+// "Add them as": a new stop per link (default), one new stop holding all of them, or an existing stop.
+function addModeOptions(selected){
+ return [['each','A new stop for each link'],['group','One new stop with all of them'],...(draft?.stops||[]).map((s,n)=>[String(n),'Works in stop '+pad(n+1)+' · '+s.title])]
+  .map(([value,label])=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label.length>64?label.slice(0,63)+'…':label)+'</option>').join('');
+}
+function refreshAddMode(){const el=$('#addMode');if(!el)return;const keep=el.value;el.innerHTML=addModeOptions(draft.stops[+keep]||['each','group'].includes(keep)?keep:'each');previewAdd()}
+function pastedLinks(){return ($('#paste')?.value||'').split('\n').map(v=>v.trim()).filter(Boolean)}
+// What "Add to tour" will do, or why it can't.
+function addPlan(){
+ const links=pastedLinks(),mode=$('#addMode')?.value||'each',n=links.length;
+ if(!n)return {links,mode};
+ const works=n+(n===1?' link':' links');
+ if(mode==='each')return {links,mode,text:works+' → '+n+(n===1?' new stop':' new stops'),error:draft.stops.length+n>80?'A tour holds up to 80 stops; this would make '+(draft.stops.length+n)+'.':''};
+ if(mode==='group')return {links,mode,text:works+' → 1 new stop',error:n>50?'A stop holds up to 50 works.':draft.stops.length>=80?'A tour holds up to 80 stops.':''};
+ const s=draft.stops[+mode];
+ if(!s)return {links,mode:'each'};
+ return {links,mode,stop:s,text:works+' → added to stop '+pad(+mode+1)+' ('+(s.items.length+n)+' works)',error:s.items.length+n>50?'A stop holds up to 50 works.':''};
+}
+function previewAdd(){const el=$('#addPreview');if(!el)return;const plan=addPlan();el.textContent=plan.error||plan.text||'';el.classList.toggle('error',Boolean(plan.error))}
+function add(){const box=$('#paste'),err=$('#error');err.textContent='';try{
+ const plan=addPlan();
+ if(!plan.links.length)throw Error('Paste at least one link.');
+ if(plan.error)throw Error(plan.error);
+ const items=plan.links.map((input,k)=>{try{return {...fallbackItem(input),input}}catch(e){throw Error((plan.links.length>1?'Line '+(k+1)+': ':'')+e.message)}});
+ let added,message;
+ if(plan.stop){plan.stop.items.push(...items);added=[{items}];message='Added '+items.length+(items.length===1?' work':' works')+' to stop '+pad(draft.stops.indexOf(plan.stop)+1)}
+ else{added=(plan.mode==='group'?[items]:items.map(a=>[a])).map(group=>({id:crypto.randomUUID(),title:group[0].title,autoTitle:true,note:'',items:group}));draft.stops.push(...added);message='Added '+added.length+(added.length===1?' stop':' stops')}
+ persist(draft);box.value='';sequence();notify(message);enrich(draft,added,true)
+}catch(e){err.textContent=e.message;box.focus()}}
 function serial(t) {
  return {v:3,id:t.id,title:t.title,curator:t.curator,date:t.date,description:t.description,
   stops:t.stops.map(s=>({title:s.title,note:s.note,layout:stopLayout(s),lead:s.lead||0,items:s.items.map(a=>({
@@ -255,7 +299,8 @@ function focusEditor() {
   item.querySelector('[data-entry="commentary"]').focus();
  }
 }
-function missing(){main.innerHTML='<section class="wrap page"><h1>Exhibition unavailable</h1><a class="textlink" href="#/exhibitions">Browse exhibitions</a></section>'}
+function missing(note=''){main.innerHTML='<section class="wrap page"><h1>Exhibition unavailable</h1>'+(note?'<p class="sub">'+esc(note)+'</p>':'')+'<a class="textlink" href="#/exhibitions">Browse exhibitions</a></section>'}
+const BLOCKED='This exhibition isn’t shown on Plinthy.';
 function canonicalSource(item) {
   if (item.originalUrl && item.originalUrl!==item.url) {
     try {
@@ -361,7 +406,8 @@ function restorePublished(record,key) {
   t.id='public-'+key;
   t.editionKey=key;
   const coverUrl = safe(record.edition.cover);
-  t.publicCover = coverUrl.includes('.chatgpt.site/') ? '' : coverUrl;
+  // Covers are only shown from Bluesky's own media hosts, where moderation labels apply.
+  t.publicCover = coverUrl.startsWith('https://cdn.bsky.app/') || coverUrl.startsWith('https://video.bsky.app/') ? coverUrl : '';
   publicEditions.set(key,t);
   return t;
 }
@@ -398,6 +444,8 @@ async function route() {
     if(view==='edition') {
       try {
         const id=decodeURIComponent(encodedId);
+        if(await editionBlocked(id)){if(generation===routeGeneration)missing(BLOCKED);return}
+        if(generation!==routeGeneration)return;
         t=publicEditions.get(id);
         if(!t) {
           main.innerHTML='<div class="wrap page"><p role="status">Opening published edition…</p></div>';
@@ -411,6 +459,8 @@ async function route() {
         return;
       }
     } else if(view==='open') {
+      if(await draftBlocked(encodedId)){if(generation===routeGeneration)missing(BLOCKED);return}
+      if(generation!==routeGeneration)return;
       if(key!==encodedId) {
         try {shared=restore(encodedId);key=encodedId;refresh=true}
         catch {missing();return}
@@ -459,7 +509,7 @@ document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDef
  case 'copy':$('#shareurl').select();navigator.clipboard?.writeText($('#shareurl').value).then(()=>notify('Link copied')).catch(()=>notify('Select the link and copy it.'));break;
  case 'editTour':case 'copyTour':openEditor(current,i,+b.dataset.j,act==='copyTour');break;
  case 'new':persist(blank());studio();$('[data-field="title"]').select();break;
- case 'example':$('#paste').value=examples;$('#paste').focus();break;
+ case 'example':$('#paste').value=examples;$('#paste').focus();previewAdd();break;
  case 'add':add();break;
  case 'up':case 'down':case 'remove':{const s=draft.stops;if(act==='remove'){const k=stopKey(draft,i);saved=saved.filter(m=>m.t!==draft.id||m.s!==k);write('saved',saved);s.splice(i,1);count()}else{const n=i+(act==='up'?-1:1);if(n>=0&&n<s.length)[s[i],s[n]]=[s[n],s[i]]}persist(draft);sequence();break}
  }});
@@ -467,6 +517,7 @@ document.addEventListener('input',e=>{
  const el=e.target;
  if (el.matches('select[data-stop]')) return;
  if (el.id==='handle') {scheduleSuggestions(el);return}
+ if (el.id==='paste') {previewAdd();return}
  if (el.dataset.entry) {
   const item=draft.stops[+el.dataset.i]?.items[+el.dataset.j];
   if (!item) return;
@@ -487,6 +538,7 @@ document.addEventListener('focusout',e=>{if(e.target.dataset.entry==='originalUr
 document.addEventListener('change',e=>{
  const el=e.target;
  if(el.id==='choose'){write('currentDraft',el.value);studio()}
+ if(el.id==='addMode')previewAdd();
  if(el.id==='jump-stop' && current) location.hash=walkLink(current,+el.value);
  if(el.dataset.stop==='layout'){draft.stops[+el.dataset.i].layout=el.value;persist(draft)}
  if(el.hasAttribute('data-move-work') && el.value!=='') arrangeWork(+el.dataset.i,+el.dataset.j,'moveWork',+el.value);

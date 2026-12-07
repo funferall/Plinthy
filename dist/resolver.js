@@ -2,6 +2,7 @@
 // sourceStatus: 'link' (not looked up or lookup failed), 'metadata', 'resolved',
 // 'gone' (deleted by its author, or the account is gone) or 'withheld' (author limits visibility).
 import {resolveDid,getRecord,blobUrl} from './atproto.js';
+import {moderateItem} from './moderation.js';
 const BSKY = 'https://public.api.bsky.app/xrpc/';
 const previews = new Map();
 const AT = /^at:\/\/([^/?#\s]+)\/([A-Za-z][\w.-]*\.[\w.-]+)\/([\w.~:-]+)$/;
@@ -71,9 +72,45 @@ export function fallbackItem(input) {
     if (tail) { try { title = decodeURIComponent(tail).replace(/[-_]+/g, ' ').trim() || host; } catch {} }
     if (/\.(jpe?g|png|avif|gif|webp)$/i.test(path)) kind = 'Image';
   }
-  const media = !info && /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(path) ? {kind:'audio',url}
-    : !info && /\.(mp4|webm|m4v)$/i.test(path) ? {kind:'video',url} : undefined;
-  return {kind, media, title:small(title,180), url, text:'', author:info?.repo || host, image:kind === 'Image' ? url : '', alt:'', sourceStatus:'link', ...(info ? {atUri} : {})};
+  // Images and video from arbitrary web addresses are linked, never shown inline: only media that
+  // came through Bluesky (and its moderation labels) is displayed on the site. Audio still plays.
+  const media = !info && /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(path) ? {kind:'audio',url} : undefined;
+  return {kind, media, title:small(title,180), url, text:'', author:info?.repo || host, image:'', alt:'', sourceStatus:'link', ...(info ? {atUri} : {})};
+}
+
+// Bluesky media embeds (images, video, link card) from an embed view.
+function embedMedia(embed) {
+  const images = (embed?.images || []).map(i=>({url:web(i.fullsize || i.thumb),thumb:web(i.thumb || i.fullsize),alt:small(i.alt,1500)})).filter(i=>i.url);
+  const playlist = web(embed?.playlist);
+  const media = /^app\.bsky\.embed\.video#view/.test(embed?.$type || '') && /^https:\/\/video\.bsky\.app\//.test(playlist)
+    ? {kind:'hls',url:playlist} : undefined;
+  const poster = media ? web(embed.thumbnail) : '';
+  const x = embed?.external;
+  const external = x && web(x.uri) ? {uri:web(x.uri),title:small(x.title,200),description:small(x.description,400),thumb:web(x.thumb)} : undefined;
+  return {images, media, poster, alt: media ? small(embed.alt,1500) : '', external};
+}
+function author(a) {
+  return {did:a?.did || '', handle:small(a?.handle,180), name:small(a?.displayName,180), avatar:web(a?.avatar)};
+}
+function facets(list) {
+  return Array.isArray(list) ? list.slice(0,100).filter(f=>Number.isInteger(f?.index?.byteStart) && Number.isInteger(f?.index?.byteEnd)) : [];
+}
+// The post a Bluesky post quotes, reduced to what the gallery shows.
+function quoteOf(embed) {
+  const type = embed?.$type || '';
+  const q = /^app\.bsky\.embed\.recordWithMedia#view/.test(type) ? embed.record?.record
+    : /^app\.bsky\.embed\.record#view/.test(type) ? embed.record : null;
+  if (!q) return undefined;
+  const url = parts(q.uri) ? sourcePage(q.uri) : '';
+  const qt = q.$type || '';
+  if (/#viewNotFound$/.test(qt)) return {status:'gone',url};
+  if (/#viewBlocked$/.test(qt)) return {status:'blocked',url};
+  if (/#viewDetached$/.test(qt)) return {status:'detached',url};
+  if (!/#viewRecord$/.test(qt)) return {status:'other',url:'',title:small(q.displayName || q.name || q.record?.name,180)};
+  if (restricted(q.labels) || restricted(q.author?.labels)) return {status:'withheld',url,uri:q.uri,author:author(q.author)};
+  const inner = (q.embeds || [])[0];
+  return {status:'ok', uri:q.uri, url, author:author(q.author), createdAt:small(q.value?.createdAt,40),
+    text:small(q.value?.text,3000), facets:facets(q.value?.facets), ...embedMedia(inner?.media || inner)};
 }
 
 async function resolvePost(base, signal) {
@@ -85,15 +122,21 @@ async function resolvePost(base, signal) {
   if (!p) return {...base, atUri:uri, url:sourcePage(uri), sourceStatus:'gone'};
   if (restricted(p.labels) || restricted(p.author?.labels)) return {...base, atUri:uri, url:sourcePage(uri), sourceStatus:'withheld'};
   const embed = p.embed?.media || p.embed;
-  const images = (embed?.images || []).map(i=>({url:web(i.fullsize || i.thumb),alt:small(i.alt,1500)})).filter(i=>i.url);
-  const playlist = web(embed?.playlist);
-  const media = embed?.$type==='app.bsky.embed.video#view' && /^https:\/\/video\.bsky\.app\//.test(playlist)
-    ? {kind:'hls',url:playlist} : undefined;
+  let {images, media, poster, alt, external} = embedMedia(embed);
+  const quote = quoteOf(p.embed);
+  // A quote post with no media of its own is exhibited with the quoted post's media.
+  if (quote?.status === 'ok' && !images.length && !media && (quote.images.length || quote.media)) {
+    ({images, media, poster, alt} = quote);
+    quote.promoted = true;
+  }
   const text = small(p.record?.text, 3000);
-  return {...base, atUri:uri, url:sourcePage(uri), title:small(text.split('\n')[0] || embed?.external?.title || base.title,120),
+  const firstLine = text.split('\n')[0] || external?.title || (quote?.status === 'ok' && quote.text.split('\n')[0]) || base.title;
+  return {...base, atUri:uri, url:sourcePage(uri), title:small(firstLine,120),
     media, author:small(p.author?.displayName || p.author?.handle || did,180), handle:small(p.author?.handle,180), text,
-    image:images[0]?.url || web(embed?.thumbnail || embed?.external?.thumb), images, alt:images[0]?.alt || small(embed?.alt),
-    relatedUrl:web(embed?.external?.uri), sourceStatus:'resolved'};
+    image:images[0]?.url || poster || external?.thumb || '', images, alt:images[0]?.alt || alt,
+    relatedUrl:external?.uri || '',
+    post:{...author(p.author), createdAt:small(p.record?.createdAt,40), facets:facets(p.record?.facets), external, quote},
+    sourceStatus:'resolved'};
 }
 async function blurbs(base, signal) {
   const data = await getRecord(base.atUri, signal);
@@ -151,7 +194,7 @@ async function resolveWeb(base, signal) {
   const timer = setTimeout(abort,1800);
   const pageTask = documentUri(base.url,page.signal).catch(()=>'').finally(()=>{clearTimeout(timer); signal.removeEventListener('abort',abort)});
   const [card,pageUri] = await Promise.all([cardTask,pageTask]);
-  const enriched = card && !card.error && (card.title || card.description) ? {...base,title:small(card.title || base.title,180),text:small(card.description),image:web(card.image),sourceStatus:'metadata'} : base;
+  const enriched = card && !card.error && (card.title || card.description) ? {...base,title:small(card.title || base.title,180),text:small(card.description),sourceStatus:'metadata'} : base;
   const uri = pageUri || card?.associated_record?.uri || card?.at_uri;
   if (parts(uri)?.collection !== DOC) return enriched;
   const article = await resolveRecord(fallbackItem(uri), signal).catch(()=>null);
@@ -161,6 +204,10 @@ async function resolveWeb(base, signal) {
 }
 
 export async function resolveItem(input) {
+  return moderateItem(await lookUp(input));
+}
+
+async function lookUp(input) {
   const base = fallbackItem(input);
   if (previews.has(base.url)) return {...previews.get(base.url)};
   const controller = new AbortController();

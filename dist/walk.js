@@ -56,7 +56,7 @@ export async function playMedia(box) {
   }
 }
 
-export function observeWalk(container,tour,renderVisual,renderLink,renderReferences) {
+export function observeWalk(container,tour,renderVisual,renderCredit,renderReferences) {
   const headings = [...container.querySelectorAll('.walk-stop')];
   const index = container.querySelector('.walk-index');
   const select = container.querySelector('#jump-stop');
@@ -82,27 +82,19 @@ export function observeWalk(container,tour,renderVisual,renderLink,renderReferen
     if (!input) return;
     const result=await resolveItem(input).catch(()=>null);
     if (!article.isConnected || !result) return;
+    const stop=Number(article.dataset.stop), work=Number(article.dataset.work);
     if (result.sourceStatus==='resolved') {
       Object.assign(item, item.sourcePage ?
         {media:result.media,atUri:result.atUri||item.atUri} : result);
-      const visual=article.querySelector('.walk-visual');
-      if (!visual.querySelector('video,audio')) visual.innerHTML=renderVisual(item);
-      const credit=article.querySelector('.walk-credit');
-      if (!item.sourcePage) {
-        credit.querySelector('h3').textContent=item.displayTitle || item.title || item.author;
-        credit.querySelector('.credit-author').textContent=item.author || '';
-        const body=credit.querySelector('.walk-text');
-        body.textContent=item.text || '';
-        body.hidden=!item.text;
-        credit.querySelector('.links').innerHTML=renderLink(item);
-      }
-    } else if (result.sourceStatus==='gone' || result.sourceStatus==='withheld') {
+    } else if (['gone','withheld','removed'].includes(result.sourceStatus)) {
       item.sourceStatus=result.sourceStatus;
-      article.querySelector('.walk-visual').innerHTML=renderVisual(item);
-      const credit=article.querySelector('.walk-credit');
-      if (result.sourceStatus==='gone') credit.querySelector('.credit-author').textContent='';
-      credit.querySelector('.links').innerHTML=renderLink(item);
+    } else {
+      renderReferences(item,article);
+      return;
     }
+    const visual=article.querySelector('.walk-visual');
+    if (!visual.querySelector('video,audio')) visual.innerHTML=renderVisual(item);
+    article.querySelector('.walk-credit').innerHTML=renderCredit(item,stop,work);
     renderReferences(item,article);
   };
   if ('IntersectionObserver' in window) {

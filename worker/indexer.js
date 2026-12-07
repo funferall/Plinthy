@@ -159,6 +159,9 @@ export async function reconcile(env) {
 
 export async function backlinks(env, subject) {
   const rows = await env.DB.prepare(`SELECT e.did, e.collection, e.rkey, e.title, r.stop FROM refs r JOIN editions e ON e.uri = r.edition_uri
-    WHERE r.subject = ? ORDER BY e.created_at DESC LIMIT 24`).bind(subject).all();
+    WHERE r.subject = ?
+      AND e.did NOT IN (SELECT target FROM blocks WHERE kind = 'did')
+      AND e.did || '~' || e.rkey NOT IN (SELECT target FROM blocks WHERE kind = 'edition')
+    ORDER BY e.created_at DESC LIMIT 24`).bind(subject).all();
   return rows.results || [];
 }

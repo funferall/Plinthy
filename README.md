@@ -26,6 +26,21 @@ Every path re-reads the record from its owner's PDS before indexing it.
 
 Nothing from source posts is stored. If an author deletes a post, the exhibition shows "no longer available" and keeps only the curator's label and commentary.
 
+## Moderation
+
+What Plinthy shows is filtered in three ways:
+- **Bluesky labels:** posts or accounts labelled porn, sexual, nudity, graphic-media, `!hide`, `!warn` or `!no-unauthenticated` are not displayed, and neither are quoted posts with those labels. Curators whose accounts Bluesky has taken down or hidden have their exhibitions hidden.
+- **Only Bluesky-hosted media is shown inline.** Images and video from arbitrary web addresses, link-preview images from web pages, and exhibition covers outside `cdn.bsky.app` / `video.bsky.app` are shown as links instead.
+- **The site blocklist** (D1 `blocks`, edited with `ADMIN_TOKEN`). Blocking takes effect within about a minute: it removes the item from pages, share tags, share cards and "Also exhibited in" links.
+
+```sh
+node scripts/moderate.mjs block <link> [reason…]   # a Plinthy ?e= link, a #/open/ draft link, a bsky.app post or profile, at://, DID or handle
+node scripts/moderate.mjs unblock <link>
+node scripts/moderate.mjs list
+```
+
+`ADMIN_TOKEN` lives in `.env` (gitignored), and in `.dev.vars` for `wrangler dev`. To rotate it, change both and run `wrangler secret put ADMIN_TOKEN`.
+
 ## Develop and deploy
 
 ```sh

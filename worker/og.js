@@ -1,6 +1,7 @@
 // 1200×630 share cards, rendered with satori/resvg from plain element objects (no JSX build).
 import {ImageResponse, CustomFont, cache as ogCache} from '@cf-wasm/og/workerd';
 import {APPVIEW, UA, getJSON} from './atproto.js';
+import {refBlocked} from './moderation.js';
 
 const RESTRICTED = new Set(['porn','sexual','nudity','graphic-media','!hide','!warn','!no-unauthenticated']);
 const INK = '#151610', CREAM = '#faf7e9', PEACH = '#ed8460', MUTED = '#b9b8aa';
@@ -39,8 +40,12 @@ function postImage(post) {
 
 // The image for a card: the curator's chosen cover, else the lead work of the stop
 // (or of the first stops that have one). Only Bluesky post media is looked up.
-export async function leadImage(edition, stopIndex) {
-  if (stopIndex === undefined && /^https:\/\//.test(edition.cover || '') && !edition.cover.includes('.chatgpt.site/')) return edition.cover;
+export async function leadImage(edition, stopIndex, blocked) {
+  // Covers are only trusted from Bluesky's own media hosts, where moderation labels apply.
+  const cover = String(edition.cover || '');
+  if (stopIndex === undefined && /^https:\/\/(cdn|video)\.bsky\.app\//.test(cover)) {
+    return /^https:\/\/cdn\.bsky\.app\/img\//.test(cover) && !/@(jpeg|png)$/.test(cover) ? cover + '@jpeg' : cover;
+  }
   const stops = stopIndex === undefined ? edition.stops.slice(0, 12) : [edition.stops[stopIndex]];
   const candidates = [];
   for (const stop of stops) {
@@ -48,7 +53,8 @@ export async function leadImage(edition, stopIndex) {
     const lead = items[Number.isInteger(stop.lead) ? stop.lead : 0];
     for (const item of [lead, ...items]) {
       const ref = item?.sourceRef;
-      if (typeof ref === 'string' && ref.includes('/app.bsky.feed.post/') && !candidates.includes(ref)) candidates.push(ref);
+      if (typeof ref === 'string' && ref.includes('/app.bsky.feed.post/') && !candidates.includes(ref)
+        && !(blocked && refBlocked(blocked, ref))) candidates.push(ref);
     }
   }
   if (!candidates.length) return '';
