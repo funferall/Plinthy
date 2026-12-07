@@ -26,6 +26,20 @@ Every path re-reads the record from its owner's PDS before indexing it.
 
 Nothing from source posts is stored. If an author deletes a post, the exhibition shows "no longer available" and keeps only the curator's label and commentary.
 
+## Posting an exhibition as a Bluesky thread
+
+The curator of a published edition sees **Post as a Bluesky thread** (on the edition page and after publishing). `dist/thread.js` plans every post first and shows the whole thread for review; nothing is sent until the curator presses the button.
+
+- Post 1 is the title, introduction, curator mention and edition link, with Plinthy's text-only card (`/og/e/<key>.png?plain=1`) as the link-card image.
+- Then one reply per work, in exhibition order, each replying to the previous post (`reply.root` is post 1). The first work of a stop carries the `NN/NN · stop title` heading and stop note; curator titles and commentary follow, trimmed to 300 graphemes.
+- Bluesky posts are **quoted** (`app.bsky.embed.record`), never re-uploaded. If the author has a postgate that turns off quoting, the post is linked instead.
+- Web pages get a link card with their preview image from Bluesky's cardyb proxy, as Bluesky's composer does.
+- Direct image links are posted as images with alt text and aspect ratio, re-encoded under 1 MB, with the source URL in the text. Hosts without CORS go through `/api/image` (same-origin, images only, nothing cached). A host that refuses gets a link card instead.
+- Gone, withheld and blocked works are posted as text only, or left out; a stop with nothing shown keeps its heading.
+- Progress is saved in localStorage, so a failed run continues without duplicates. Threads are capped at 150 posts.
+
+OAuth: publishing and thread posting share one grant, `atproto repo:party.funferall.plinthy.exhibition?action=create repo:app.bsky.feed.post?action=create blob:image/*`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
+
 ## Moderation
 
 What Plinthy shows is filtered in three ways:

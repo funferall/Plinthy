@@ -1,0 +1,235 @@
+// Post a published exhibition to Bluesky as a thread from the curator's account.
+//
+// Shape: an opening post (title, introduction, link to the edition) followed by one reply per work,
+// in exhibition order, each replying to the previous post. The first work of a stop carries the
+// stop heading and note. Works are never re-uploaded:
+//  - Bluesky posts are quoted (their images, video and author stay theirs, and a deleted post
+//    disappears from the thread too). If the author has turned off quoting, the post is linked.
+//  - Web pages get a link card with their preview image, as Bluesky's composer would make.
+//  - A direct image link (a picture hosted elsewhere) is posted as an image with alt text, and its
+//    source URL is linked in the text.
+//  - The opening post's card uses Plinthy's text-only card, so no artwork is uploaded for it.
+import {editionPath} from './editions.js';
+import {pdsFor} from './atproto.js';
+
+const APPVIEW = 'https://public.api.bsky.app/xrpc/';
+const POST = 'app.bsky.feed.post';
+export const MAX_POSTS = 150;
+const LIMIT = 300;
+const segmenter = new Intl.Segmenter(undefined, {granularity:'grapheme'});
+const encoder = new TextEncoder();
+const pad = n => String(n).padStart(2, '0');
+
+const graphemes = s => [...segmenter.segment(s)].map(g => g.segment);
+const length = s => graphemes(s).length;
+function fit(text, max) {
+  const g = graphemes(String(text || '').trim());
+  return g.length <= max ? g.join('') : g.slice(0, Math.max(0, max - 1)).join('').trimEnd() + '…';
+}
+// head is kept whole (it is short); body is trimmed so head + body fits in a post.
+function compose(head, body, tail = '') {
+  const reserved = length(head) + length(tail) + (head && body ? 2 : 0);
+  const fitted = body ? fit(body, LIMIT - reserved) : '';
+  return fit([head, fitted].filter(Boolean).join('\n\n') + tail, LIMIT);
+}
+
+// Link facets for every http(s) URL in the text, and a mention facet for @handle.
+function facetsFor(text, mention) {
+  const facets = [];
+  const bytes = s => encoder.encode(s).length;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?]/g)) {
+    facets.push({index:{byteStart:bytes(text.slice(0, m.index)), byteEnd:bytes(text.slice(0, m.index + m[0].length))},
+      features:[{$type:'app.bsky.richtext.facet#link', uri:m[0]}]});
+  }
+  if (mention) {
+    const at = text.indexOf('@' + mention.handle);
+    if (at >= 0) facets.push({index:{byteStart:bytes(text.slice(0, at)), byteEnd:bytes(text.slice(0, at + 1 + mention.handle.length))},
+      features:[{$type:'app.bsky.richtext.facet#mention', did:mention.did}]});
+  }
+  return facets.sort((a, b) => a.index.byteStart - b.index.byteStart);
+}
+
+async function postViews(uris) {
+  const views = new Map();
+  for (let i = 0; i < uris.length; i += 25) {
+    const params = new URLSearchParams();
+    uris.slice(i, i + 25).forEach(u => params.append('uris', u));
+    const res = await fetch(APPVIEW + 'app.bsky.feed.getPosts?' + params, {credentials:'omit'});
+    if (!res.ok) throw Error('Bluesky could not look up the exhibited posts. Try again.');
+    for (const p of (await res.json()).posts || []) views.set(p.uri, p);
+  }
+  return views;
+}
+
+// A postgate with a disableRule means the author does not allow quotes of that post.
+async function quotingDisabled(uri) {
+  const [, , did, , rkey] = uri.split('/');
+  try {
+    const pds = await pdsFor(did);
+    const res = await fetch(pds + '/xrpc/com.atproto.repo.getRecord?' + new URLSearchParams({repo:did, collection:'app.bsky.feed.postgate', rkey}), {credentials:'omit'});
+    if (!res.ok) return false;
+    return ((await res.json()).value?.embeddingRules || []).some(r => /#disableRule$/.test(r?.$type || ''));
+  } catch { return false; }
+}
+
+const isPost = a => String(a.atUri || '').startsWith('at://did:') && a.atUri.split('/')[3] === POST;
+const https = v => /^https:\/\//.test(v || '');
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+// Link-card details the way Bluesky's composer gets them: from its cardyb proxy, whose image URLs
+// can be fetched from the browser.
+async function linkCard(a) {
+  const card = {kind:'external', uri:a.url, title:a.title || '', description:a.text || '', thumb:https(a.image) ? a.image : ''};
+  try {
+    const res = await fetch('https://cardyb.bsky.app/v1/extract?' + new URLSearchParams({url:a.url}), {credentials:'omit', signal:AbortSignal.timeout(6000)});
+    const meta = res.ok ? await res.json() : {};
+    if (!meta.error) {
+      card.title = meta.title || card.title;
+      card.description = meta.description || card.description;
+      card.thumb = card.thumb || (https(meta.image) ? meta.image : '');
+    }
+  } catch { /* A card without a preview image still works. */ }
+  card.title = fit(card.title || hostOf(a.url) || a.url, 300);
+  card.description = fit(card.description, 1000);
+  return card;
+}
+
+// Build the whole thread without posting anything, so the curator can review it first.
+export async function planThread(t, editionKey, account, site) {
+  const [did, rkey] = editionKey.split('~');
+  const editionUrl = (site + editionPath(did, rkey)).replace(/%7E/gi, '~');
+  const works = t.stops.map(s => {
+    const order = s.items.map((_, k) => k);
+    if (s.lead && order.includes(s.lead)) order.unshift(...order.splice(s.lead, 1));
+    return order.map(k => s.items[k]).filter(a => a.sourceStatus !== 'removed');
+  });
+  const postUris = [...new Set(works.flat().filter(isPost).map(a => a.atUri))];
+  const views = await postViews(postUris);
+  const gated = new Set((await Promise.all(postUris.filter(u => views.has(u)).map(async u => (await quotingDisabled(u)) ? u : ''))).filter(Boolean));
+
+  const mention = {handle:account.handle, did:account.did};
+  const stopsLabel = t.stops.length + (t.stops.length === 1 ? ' stop' : ' stops');
+  const tail = `\n\nCurated by @${account.handle} · ${stopsLabel}\n${editionUrl}`;
+  const opening = compose(t.title || 'Untitled exhibition', t.description || '', tail);
+  const posts = [{
+    text:opening, facets:facetsFor(opening, mention),
+    embed:{kind:'card', uri:editionUrl, title:fit(t.title, 300), description:fit(t.description || 'An exhibition on Plinthy.', 1000),
+      thumb:`/og/e/${encodeURIComponent(editionKey)}.png?plain=1&v=1`},
+    label:'Opening post · link card to the exhibition',
+  }];
+
+  const cards = new Map(await Promise.all(works.flat()
+    .filter(a => !isPost(a) && a.kind !== 'Image' && https(a.url) && !['gone', 'withheld'].includes(a.sourceStatus))
+    .map(async a => [a, await linkCard(a)])));
+
+  works.forEach((items, n) => {
+    const stop = t.stops[n];
+    const heading = `${pad(n + 1)}/${pad(t.stops.length)} · ${stop.title || 'Stop ' + (n + 1)}`;
+    if (!items.length) {
+      const text = compose(heading, [stop.note, '(The works in this stop aren’t shown.)'].filter(Boolean).join('\n\n'));
+      posts.push({text, facets:facetsFor(text), label:'Stop heading only: its works aren’t shown'});
+      return;
+    }
+    items.forEach((a, idx) => {
+      const head = idx === 0 ? heading : (a.displayTitle || `${pad(n + 1)} · ${idx + 1}/${items.length}`);
+      const body = [idx === 0 ? stop.note : '', idx === 0 ? a.displayTitle : '', a.commentary].filter(Boolean).join('\n\n');
+      let embed, label, link = '';
+      const unavailable = ['gone', 'withheld'].includes(a.sourceStatus);
+      if (isPost(a)) {
+        const view = views.get(a.atUri);
+        const author = view?.author?.handle ? '@' + view.author.handle : 'its author';
+        if (!view) label = 'Work no longer available: posted as text only';
+        else if (gated.has(a.atUri)) { link = a.url; label = `Links to ${author}’s post (they don’t allow quotes)`; }
+        else { embed = {kind:'quote', uri:view.uri, cid:view.cid}; label = `Quotes ${author}’s post`; }
+      } else if (unavailable || !https(a.url)) {
+        label = 'Work no longer available: posted as text only';
+      } else if (a.kind === 'Image') {
+        // A picture from elsewhere on the web: posted as an image, with its source linked.
+        link = a.url;
+        embed = {kind:'image', src:a.url, alt:fit(a.alt || a.displayTitle || a.title || 'Image from ' + hostOf(a.url), 2000)};
+        label = `Image from ${hostOf(a.url)}, uploaded to your post with its source linked`;
+      } else {
+        embed = cards.get(a);
+        label = `Link card: ${hostOf(a.url)}` + (embed.thumb ? ' (with its preview image)' : '');
+      }
+      const note = !embed && !link ? '(This work is no longer available.)' : '';
+      const text = compose(head, [body, note].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
+      posts.push({text, facets:facetsFor(text), embed, label});
+    });
+  });
+  return {posts, editionUrl, tooLong:posts.length > MAX_POSTS};
+}
+
+// Bluesky accepts images up to 1,000,000 bytes. Re-encode bigger ones as JPEG, scaling down until
+// they fit; smaller JPEG/PNG/GIF/WebP files are uploaded unchanged.
+const MAX_BYTES = 950000;
+async function fetchImage(src) {
+  const direct = await fetch(src, {credentials:'omit', referrerPolicy:'no-referrer'}).catch(() => null);
+  if (direct?.ok && /^image\//.test(direct.headers.get('content-type') || '')) return direct.blob();
+  // The image's host doesn't allow browser fetches: go through Plinthy (nothing is stored).
+  const proxied = await fetch('/api/image?' + new URLSearchParams({url:src}));
+  if (!proxied.ok) throw Error(`Couldn’t fetch the image from ${hostOf(src)}.`);
+  return proxied.blob();
+}
+export async function prepareImage(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const size = {width:bitmap.width, height:bitmap.height};
+  if (blob.size <= MAX_BYTES && /^image\/(jpeg|png|gif|webp)$/.test(blob.type)) { bitmap.close(); return {blob, ...size}; }
+  let scale = Math.min(1, 2000 / Math.max(size.width, size.height));
+  for (let attempt = 0; attempt < 8; attempt++, scale *= 0.8) {
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(size.width * scale)), Math.max(1, Math.round(size.height * scale)));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const out = await canvas.convertToBlob({type:'image/jpeg', quality:0.86});
+    if (out.size <= MAX_BYTES) { bitmap.close(); return {blob:out, ...size}; }
+  }
+  bitmap.close();
+  throw Error('The image is too large to post.');
+}
+
+async function buildEmbed(embed, api) {
+  if (!embed) return undefined;
+  if (embed.kind === 'quote') return {$type:'app.bsky.embed.record', record:{uri:embed.uri, cid:embed.cid}};
+  if (embed.kind === 'image') {
+    let prepared;
+    // Some hosts refuse to hand their images over. Fall back to a link card for the image rather
+    // than stopping the thread; the post text already links the source.
+    try { prepared = await prepareImage(await fetchImage(embed.src)); }
+    catch { return {$type:'app.bsky.embed.external', external:{uri:embed.src, title:fit(embed.alt || hostOf(embed.src), 300), description:'Image from ' + hostOf(embed.src)}}; }
+    const {blob, width, height} = prepared;
+    return {$type:'app.bsky.embed.images', images:[{image:await api.uploadBlob(blob), alt:embed.alt || '', aspectRatio:{width, height}}]};
+  }
+  const external = {uri:embed.uri, title:embed.title || '', description:embed.description || ''};
+  if (embed.thumb) {
+    try {
+      const res = await fetch(embed.thumb, {credentials:'omit', referrerPolicy:'no-referrer'});
+      if (res.ok) external.thumb = await api.uploadBlob((await prepareImage(await res.blob())).blob);
+    } catch { /* The card still works without a preview image. */ }
+  }
+  return {$type:'app.bsky.embed.external', external};
+}
+
+// Post the planned thread. `done` holds {uri, cid} for posts already made, so a failed run
+// resumes where it stopped instead of posting duplicates.
+export async function postThread(plan, api, done, onProgress) {
+  for (let i = done.length; i < plan.posts.length; i++) {
+    const p = plan.posts[i];
+    const record = {$type:POST, text:p.text, createdAt:new Date().toISOString()};
+    if (p.facets?.length) record.facets = p.facets;
+    const embed = await buildEmbed(p.embed, api);
+    if (embed) record.embed = embed;
+    if (i > 0) record.reply = {root:done[0], parent:done[i - 1]};
+    const made = await api.createRecord(record);
+    done.push({uri:made.uri, cid:made.cid});
+    onProgress(i + 1, done);
+    if (i + 1 < plan.posts.length) await new Promise(r => setTimeout(r, 400));
+  }
+  return done;
+}
+
+export function threadUrl(done) {
+  const [, , did, , rkey] = (done[0]?.uri || '').split('/');
+  return did ? `https://bsky.app/profile/${did}/post/${rkey}` : '';
+}

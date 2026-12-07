@@ -1,4 +1,4 @@
-import {COLLECTIONS, DID, RKEY, SUBJECT, findEdition} from './atproto.js';
+import {COLLECTIONS, DID, RKEY, SUBJECT, UA, findEdition} from './atproto.js';
 import {refresh, syncJetstream, reconcile, backlinks, getState} from './indexer.js';
 import {renderCard, leadImage} from './og.js';
 import {blocks, publicBlocklist, editionBlocked, admin} from './moderation.js';
@@ -91,6 +91,9 @@ async function card(request, env, ctx, url) {
   const cacheKey = new Request(url.href);
   const hit = await caches.default.match(cacheKey);
   if (hit) return hit;
+  // ?plain=1 leaves out the artwork: used as the thumbnail when a curator posts the exhibition to
+  // Bluesky, so no one else's image is uploaded into the curator's repo.
+  const plain = url.searchParams.has('plain');
   let res;
   if (url.pathname === '/og/site.png') {
     res = await renderCard(env, ctx, url.origin, {title:'Exhibitions on the open social web', label:'Curated tours from Bluesky and ATProto', footer:'Walk tours of posts, art and experiments · plinthy.funferall.party'});
@@ -99,7 +102,7 @@ async function card(request, env, ctx, url) {
     const found = await exampleRecord(env, url.origin, url.pathname.slice(6, -4));
     if (!found) return new Response('Not found', {status:404});
     const stopIndex = stopParam(url, found.value.edition);
-    res = await renderCard(env, ctx, url.origin, {...describe(found, stopIndex), image: await leadImage(found.value.edition, stopIndex, await blocks(env))});
+    res = await renderCard(env, ctx, url.origin, {...describe(found, stopIndex), image: plain ? '' : await leadImage(found.value.edition, stopIndex, await blocks(env))});
   } else {
     const match = /^\/og\/e\/([^/]+)\.png$/.exec(url.pathname);
     const key = match && decodeURIComponent(match[1]);
@@ -107,7 +110,7 @@ async function card(request, env, ctx, url) {
     if (!found) return new Response('Not found', {status:404});
     const stopIndex = stopParam(url, found.value.edition);
     const info = describe(found, stopIndex);
-    const image = await leadImage(found.value.edition, stopIndex, await blocks(env));
+    const image = plain ? '' : await leadImage(found.value.edition, stopIndex, await blocks(env));
     res = await renderCard(env, ctx, url.origin, {...info, image});
   }
   const headers = new Headers(res.headers);
@@ -116,6 +119,22 @@ async function card(request, env, ctx, url) {
   const response = new Response(res.body, {status:res.status, headers});
   if (response.ok) ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
+}
+
+// Pass-through for a curator posting a web image to Bluesky from the browser, for hosts that don't
+// send CORS headers. Same-origin pages only, images only, nothing cached or stored.
+async function imageProxy(request, url) {
+  const origin = request.headers.get('origin');
+  const site = request.headers.get('sec-fetch-site');
+  if ((origin && origin !== url.origin) || (site && site !== 'same-origin')) return json({error:'Forbidden'}, 403);
+  let target;
+  try { target = new URL(url.searchParams.get('url') || ''); } catch { return json({error:'Expected an image URL'}, 400); }
+  if (!/^https?:$/.test(target.protocol) || target.hostname === url.hostname) return json({error:'Expected an image URL'}, 400);
+  const res = await fetch(target.href, {headers:{'user-agent':UA, accept:'image/*'}, redirect:'follow', signal:AbortSignal.timeout(10000)}).catch(() => null);
+  const type = res?.headers.get('content-type') || '';
+  if (!res?.ok || !/^image\/(jpeg|png|gif|webp|avif)\b/.test(type)) return json({error:'Not an image', upstream:res?.status || 0, type:type.slice(0, 60)}, 415);
+  if (Number(res.headers.get('content-length') || 0) > 15e6) return json({error:'Image too large'}, 413);
+  return new Response(res.body, {headers:{'content-type':type, 'cache-control':'no-store', 'x-content-type-options':'nosniff'}});
 }
 
 async function notify(request, env) {
@@ -143,6 +162,7 @@ export default {
       return json({editions: await backlinks(env, subject)}, 200, {'cache-control':'public, max-age=60'});
     }
     if (url.pathname === '/api/notify') return notify(request, env);
+    if (url.pathname === '/api/image') return imageProxy(request, url);
     if (url.pathname === '/api/blocklist') return json(await publicBlocklist(env), 200, {'cache-control':'public, max-age=60'});
     if (url.pathname === '/api/admin/blocks') return admin(request, env, json);
     if (url.pathname === '/api/status') {

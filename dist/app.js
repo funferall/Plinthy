@@ -3,8 +3,9 @@ import {getEditionByLink,editionPath,relatedEditions} from './editions.js';
 import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
 import {editionBlocked,draftBlocked} from './moderation.js';
+import {planThread,postThread,threadUrl} from './thread.js';
 const $=s=>document.querySelector(s);
-let signedHandle = '';
+let signedHandle = '', signedDid = '';
 const main=$('#content'), dialog=$('#dialog');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -41,7 +42,7 @@ return '<article class="card"><a href="'+link(t,i)+'"><div class="thumb">'+(art?
 function layoutSwitch(){return '<div class="switch" aria-label="Stop layout">'+['grid','list'].map(k=>'<button class="'+(k===layout?'on':'')+'" data-do="layout" data-layout="'+k+'" aria-label="'+(k==='grid'?'Gallery':'List')+' view" aria-pressed="'+(k===layout)+'">'+icon(k)+(k==='grid'?'Gallery':'List')+'</button>').join('')+'</div>'}
 function home(t){
  const other=built.find(v=>v!==t),lead=!t.publicCover&&leadWork(t),leadStop=lead&&t.stops.find(s=>s.items.includes(lead));
- main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(lead?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button></div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
+ main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(lead?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey&&signedDid&&t.editionKey.startsWith(signedDid+'~')?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
 }
 function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
 function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);const i=t?.stops.findIndex((s,k)=>stopKey(t,k)===m.s);return t&&i>=0?card(t,i):''}).join('');
@@ -209,7 +210,7 @@ function itemFields(item, stopIndex, itemIndex) {
   + '<label class="field">Curator commentary<textarea data-entry="commentary"'+attrs+' rows="4" maxlength="1600">'+esc(item.commentary)+'</textarea></label>'
   + '<div class="links">'+sourceLinks(item)+'</div>'+itemControls(stopIndex,itemIndex)+'</details>';
 }
-function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Your first stop will appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button></div><p class="sub">Draft saved on this device.</p>':'';refreshAddMode()}
+function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Your first stop will appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button>'+(t.published?'<button class="btn" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div><p class="sub">Draft saved on this device.</p>':'';refreshAddMode()}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
  main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<label class="field">Links<small>One link per line: Bluesky posts, Standard.site articles, at:// URIs or web pages.</small><textarea id="paste" rows="6" placeholder="https://bsky.app/profile/…/post/…&#10;https://bsky.app/profile/…/post/…&#10;at://…"></textarea></label><label class="field">Add them as<select id="addMode">'+addModeOptions('each')+'</select></label><p class="sub add-preview" id="addPreview" role="status"></p><p class="error" id="error" role="alert"></p><div class="actions"><button class="btn fill" data-do="add">Add to tour</button><button class="textlink" data-do="example">Try example links</button></div></div><aside class="panel"><div class="row"><h2>Tour sequence</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
 }
@@ -315,6 +316,53 @@ function canonicalSource(item) {
   return item.atUri?.startsWith('at://did:') ? item.atUri : undefined;
 }
 let publishingTour;
+// ---- Posting a published exhibition as a Bluesky thread (thread.js does the work) ----
+let threadJob;
+function threadTarget(){
+ if(current?.editionKey&&$('#content .hero, #content .walk, #content .reader'))return {t:current,key:current.editionKey};
+ const d=publishingTour||draft;
+ return d?.published?{t:d,key:d.published.did+'~'+d.published.rkey}:undefined;
+}
+function threadProgress(key,done,total){write('threads',{...read('threads',{}),[key]:{posts:done,total}})}
+async function threadPreview(){
+ const target=threadTarget();
+ if(!target){notify('Publish the exhibition first.');return}
+ const account=(await auth()).currentAccount();
+ if(!account?.handle){openAccount();const info=$('#authStatus');if(info)info.textContent='Sign in to post this exhibition as a thread.';return}
+ if(!target.key.startsWith(account.did+'~')){notify('Only the exhibition’s curator can post it as a thread.');return}
+ modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
+ try{
+  await enrich(target.t,target.t.stops,locals.includes(target.t));
+  const plan=await planThread(target.t,target.key,account,location.origin);
+  const done=[...(read('threads',{})[target.key]?.posts||[])];
+  threadJob={plan,key:target.key,done};
+  if(!dialog.open)return;
+  if(done.length&&done.length>=plan.posts.length){
+   modal('Already posted','<p class="sub">This exhibition was posted as a thread from @'+esc(account.handle)+'.</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a><button class="btn" data-do="threadReset">Post it again</button></div>');
+   return;
+  }
+  const n=plan.posts.length;
+  modal('Post as a Bluesky thread','<p class="sub">'+n+' posts from @'+esc(account.handle)+', each replying to the one before. Bluesky posts are quoted, so they stay their authors’ and disappear from the thread if deleted.'+(plan.posts.some(p=>p.embed?.kind==='image')?' Images from other websites are uploaded with your post, with their source linked.':'')+' Nothing is posted until you press the button.</p>'
+   +'<ol class="thread-plan">'+plan.posts.map((p,i)=>'<li'+(i<done.length?' class="posted"':'')+'><p>'+esc(p.text)+'</p><span class="meta">'+esc(p.label)+(i<done.length?' · posted':'')+'</span></li>').join('')+'</ol>'
+   +(plan.tooLong?'<p class="error">A thread can have up to 150 posts; this one would have '+n+'. Split the exhibition into smaller editions.</p>'
+    :'<div class="actions"><button class="btn fill" data-do="threadPost">'+(done.length?'Continue posting ('+done.length+' of '+n+' done)':'Post '+n+' posts to Bluesky')+'</button></div>')
+   +'<p class="error" id="threadStatus" role="status"></p>');
+ }catch(error){const el=$('#threadStatus');if(el)el.textContent=error.message||'The thread could not be prepared.'}
+}
+async function postCurrentThread(){
+ const button=$('[data-do="threadPost"]'),status=$('#threadStatus'),job=threadJob,n=job.plan.posts.length;
+ button.disabled=true;status.textContent='Posting '+(job.done.length+1)+' of '+n+'…';
+ try{
+  const api=await (await auth()).threadApi();
+  await postThread(job.plan,api,job.done,(k,done)=>{threadProgress(job.key,done,n);status.textContent=k<n?'Posting '+(k+1)+' of '+n+'…':'Posted.'});
+  modal('Thread posted','<p class="sub">'+n+' posts are on Bluesky.</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(job.done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a></div>');
+ }catch(error){
+  status.textContent=(job.done.length?'Posted '+job.done.length+' of '+n+'. ':'')+error.message;
+  if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Allow posting to Bluesky'}
+  else button.textContent='Continue posting ('+job.done.length+' of '+n+' done)';
+  button.disabled=false;
+ }
+}
 async function showPublication() {
   publishingTour=draft;
   const account=(await auth()).currentAccount();
@@ -351,7 +399,7 @@ async function publishCurrent() {
     const url=new URL(editionPath(published.did,published.rkey),location.origin).href;
     modal('Edition published','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(url)+'"></label>'
      +'<div class="actions"><button class="btn fill" data-do="copy">Copy link</button><a class="btn" href="'+esc(url)+'">Open edition</a>'
-     +'<button class="btn" data-do="downloadCover">Download cover card</button></div>');
+     +'<button class="btn" data-do="downloadCover">Download cover card</button><button class="btn" data-do="threadPreview">Post as a Bluesky thread</button></div>');
   } catch (error) {
     status.textContent=error.message;
     if (error.needsGrant) {
@@ -500,6 +548,9 @@ document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDef
  case 'publishConfirm':publishCurrent();break;
  case 'enablePublishing':auth().then(m=>m.enablePublishing()).catch(()=>notify('Could not start publishing authorization.'));break;
  case 'downloadCover':downloadCover(publishingTour);break;
+ case 'threadPreview':threadPreview();break;
+ case 'threadPost':postCurrentThread();break;
+ case 'threadReset':write('threads',{...read('threads',{}),[threadJob.key]:undefined});threadPreview();break;
  case 'index':modal('Tour index',current.stops.map((s,n)=>'<a data-do="close" class="indexitem" href="'+link(current,n)+'"><span class="meta">'+pad(n+1)+'</span>'+esc(s.title)+'</a>').join(''));break;
  case 'enlarge':dialog.className='light';$('#dialogbody').innerHTML='<div class="row"><span>'+esc(b.dataset.alt)+'</span>'+closeButton+'</div>'+pic(b.dataset.src,b.dataset.alt);dialog.showModal();break;
  case 'compare':comp=!comp;reader(current,stopNo,recordNo);break;
@@ -589,6 +640,8 @@ function scheduleSuggestions(field) {
 document.addEventListener('plinthy-account', event => {
  const button = $('#account');
  signedHandle = event.detail?.handle || '';
+ signedDid = event.detail?.did || '';
+ if (current?.editionKey && $('.hero')) home(current);
  button.textContent = signedHandle ? '@'+signedHandle : event.detail ? 'Bluesky account' : 'Bluesky sign-in';
  if (event.detail) button.dataset.signed = 'true';
  else delete button.dataset.signed;

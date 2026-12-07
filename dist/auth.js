@@ -90,8 +90,37 @@ export async function enablePublishing() {
   if (!session || !account) throw Error('Sign in to Bluesky first.');
   const oauth = await getClient();
   localStorage.setItem('plinthy.oauthAttempted','1');
-  sessionStorage.setItem('plinthy.oauthReturn',location.hash || '#/studio');
-  await oauth.signInRedirect(account.did,{scope:'atproto '+PUBLISH_SCOPE,signal:AbortSignal.timeout(15000)});
+  // The OAuth redirect lands on the site root, so remember an edition opened by ?e= as a hash route.
+  const edition=new URLSearchParams(location.search).get('e');
+  sessionStorage.setItem('plinthy.oauthReturn',location.hash || (edition ? '#/edition/'+encodeURIComponent(edition) : '#/studio'));
+  // One grant covers publishing editions and posting them as threads, so re-authorizing for one
+  // never drops the other. Must stay within the scope in oauth-client-metadata.json.
+  await oauth.signInRedirect(account.did,{scope:['atproto',PUBLISH_SCOPE,...THREAD_SCOPES].join(' '),signal:AbortSignal.timeout(15000)});
+}
+
+export const THREAD_SCOPES = ['repo:app.bsky.feed.post?action=create','blob:image/*'];
+
+// Posting to the curator's own Bluesky account, for thread.js.
+export async function threadApi() {
+  const signedSession=session;
+  if (!signedSession || !account?.handle) throw Error('Sign in with your Bluesky handle first.');
+  const granted=(await signedSession.getTokenInfo()).scope.split(/\s+/);
+  const canPost=granted.some(s=>s.startsWith('repo:app.bsky.feed.post')||s==='transition:generic');
+  const canUpload=granted.some(s=>s.startsWith('blob')||s==='transition:generic');
+  if (!canPost || !canUpload) throw Object.assign(Error('Allow Plinthy to post to your Bluesky account first.'),{needsGrant:true});
+  const call=async (path,init)=>{
+    const res=await signedSession.fetchHandler(path,init);
+    if (res.status===401 || res.status===403) throw Object.assign(Error('Allow Plinthy to post to your Bluesky account first.'),{needsGrant:true});
+    const body=await res.json().catch(()=>({}));
+    if (!res.ok) throw Error(body.message || 'Bluesky did not accept the post. Try again to continue the thread.');
+    return body;
+  };
+  return {
+    did:signedSession.sub, handle:account.handle,
+    createRecord:record=>call('/xrpc/com.atproto.repo.createRecord',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({repo:signedSession.sub,collection:'app.bsky.feed.post',record})}),
+    uploadBlob:async blob=>(await call('/xrpc/com.atproto.repo.uploadBlob',{method:'POST',headers:{'content-type':blob.type||'image/png'},body:blob})).blob,
+  };
 }
 
 export async function publishEdition(edition) {
