@@ -1,0 +1,30 @@
+{
+  "lexicon":1,
+  "id":"site.chatgpt.funferall.vitrine-simcluster.exhibition",
+  "defs":{
+    "main":{
+      "type":"record","key":"any","description":"An immutable edition of a guided exhibition.",
+      "record":{"type":"object","required":["edition","sourceRefs","createdAt"],"properties":{
+        "edition":{"type":"ref","ref":"#edition"},
+        "sourceRefs":{"type":"array","maxLength":4000,"items":{"type":"string","format":"at-uri"}},
+        "createdAt":{"type":"string","format":"datetime"}
+      }}
+    },
+    "edition":{"type":"object","required":["v","title","curator","date","stops"],"properties":{
+      "v":{"type":"integer","const":3},
+      "title":{"type":"string","maxGraphemes":140},"curator":{"type":"string","maxGraphemes":140},
+      "date":{"type":"string","maxLength":10},"description":{"type":"string","maxGraphemes":350},
+      "cover":{"type":"string","format":"uri"},"stops":{"type":"array","minLength":1,"maxLength":80,"items":{"type":"ref","ref":"#stop"}}
+    }},
+    "stop":{"type":"object","required":["title","layout","lead","items"],"properties":{
+      "title":{"type":"string","maxGraphemes":140},"note":{"type":"string","maxGraphemes":800},
+      "layout":{"type":"string","enum":["sequence","comparison","conversation"]},"lead":{"type":"integer","minimum":0,"maximum":49},
+      "items":{"type":"array","minLength":1,"maxLength":50,"items":{"type":"ref","ref":"#item"}}
+    }},
+    "item":{"type":"object","properties":{
+      "input":{"type":"string","maxLength":8192},"sourceRef":{"type":"string","format":"at-uri"},
+      "captureKey":{"type":"string","maxLength":30},"displayTitle":{"type":"string","maxGraphemes":140},
+      "originalUrl":{"type":"string","format":"uri"},"commentary":{"type":"string","maxGraphemes":1600}
+    }}
+  }
+}

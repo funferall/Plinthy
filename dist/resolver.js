@@ -72,7 +72,9 @@ export function fallbackItem(input) {
     if (tail) { try { title = decodeURIComponent(tail).replace(/[-_]+/g, ' ').trim() || host; } catch {} }
     if (/\.(jpe?g|png|avif|gif|webp)$/i.test(path)) kind = 'Image';
   }
-  return {kind, title:small(title,180), url, text:'', author:info?.repo || host, image:kind === 'Image' ? url : '', alt:'', sourceStatus:'link', ...(info ? {atUri} : {})};
+  const media = !info && /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(path) ? {kind:'audio',url}
+    : !info && /\.(mp4|webm|m4v)$/i.test(path) ? {kind:'video',url} : undefined;
+  return {kind, media, title:small(title,180), url, text:'', author:info?.repo || host, image:kind === 'Image' ? url : '', alt:'', sourceStatus:'link', ...(info ? {atUri} : {})};
 }
 
 async function resolvePost(base, signal) {
@@ -85,9 +87,12 @@ async function resolvePost(base, signal) {
   if (!p || restricted(p.labels) || restricted(p.author?.labels)) return base;
   const embed = p.embed?.media || p.embed;
   const images = (embed?.images || []).map(i=>({url:web(i.fullsize || i.thumb),alt:small(i.alt,1500)})).filter(i=>i.url);
+  const playlist = web(embed?.playlist);
+  const media = embed?.$type==='app.bsky.embed.video#view' && /^https:\/\/video\.bsky\.app\//.test(playlist)
+    ? {kind:'hls',url:playlist} : undefined;
   const text = small(p.record?.text, 3000);
   return {...base, atUri:uri, url:sourcePage(uri), title:small(text.split('\n')[0] || embed?.external?.title || base.title,120),
-    author:small(p.author?.displayName || p.author?.handle || did,180), handle:small(p.author?.handle,180), text,
+    media, author:small(p.author?.displayName || p.author?.handle || did,180), handle:small(p.author?.handle,180), text,
     image:images[0]?.url || web(embed?.thumbnail || embed?.external?.thumb), images, alt:images[0]?.alt || small(embed?.alt), sourceStatus:'resolved'};
 }
 async function blobURL(repo, cid, signal) {

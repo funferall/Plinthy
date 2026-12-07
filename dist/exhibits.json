@@ -50,7 +50,8 @@
             "originalUrl": "https://bsky.app/profile/did:plc:rvkbczphgh3krtnopp2oobty/post/3myqw7hfenc2q",
             "atUri": "at://did:plc:rvkbczphgh3krtnopp2oobty/app.bsky.feed.post/3myqw7hfenc2q"
           }
-        ]
+        ],
+        "layout": "comparison"
       },
       {
         "title": "A voice from the future",
@@ -493,7 +494,8 @@
             "image": "",
             "alt": ""
           }
-        ]
+        ],
+        "layout": "conversation"
       },
       {
         "title": "Ambient error messages",
@@ -554,7 +556,8 @@
             "image": "",
             "alt": ""
           }
-        ]
+        ],
+        "layout": "conversation"
       },
       {
         "title": "The lost overdub",
@@ -670,7 +673,8 @@
             "image": "",
             "alt": ""
           }
-        ]
+        ],
+        "layout": "conversation"
       },
       {
         "title": "The underwater city",
@@ -698,7 +702,8 @@
             "image": "media/whales-37.webp",
             "alt": "Screenshot of replies about the half-remembered video."
           }
-        ]
+        ],
+        "layout": "conversation"
       },
       {
         "title": "The road to Radisson",
@@ -748,7 +753,8 @@
             "image": "",
             "alt": ""
           }
-        ]
+        ],
+        "layout": "conversation"
       },
       {
         "title": "Tic-tac-toe",
@@ -804,7 +810,8 @@
             "image": "media/whales-49.webp",
             "alt": "Faded portrait from the linked wabi-sabi article."
           }
-        ]
+        ],
+        "layout": "conversation"
       },
       {
         "title": "The Animorphs problem",
@@ -920,7 +927,8 @@
             "image": "",
             "alt": ""
           }
-        ]
+        ],
+        "layout": "conversation"
       },
       {
         "title": "Inside the pupa",
@@ -959,7 +967,8 @@
             "image": "",
             "alt": ""
           }
-        ]
+        ],
+        "layout": "conversation"
       }
     ]
   }

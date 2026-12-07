@@ -1,3 +1,4 @@
+import {COLLECTION,PUBLISH_SCOPE,editionKey,rememberEdition} from './editions.js';
 const api = 'https://public.api.bsky.app/xrpc/';
 let clientPromise;
 let session;
@@ -83,6 +84,45 @@ export async function signIn(value) {
   localStorage.setItem('vitrine.oauthAttempted','1');
   sessionStorage.setItem('vitrine.oauthReturn',location.hash || '#/');
   await client.signInRedirect(handle,{scope:'atproto',signal:AbortSignal.timeout(15000)});
+}
+
+export async function enablePublishing() {
+  if (!session || !account) throw Error('Sign in to Bluesky first.');
+  const oauth = await getClient();
+  localStorage.setItem('vitrine.oauthAttempted','1');
+  sessionStorage.setItem('vitrine.oauthReturn',location.hash || '#/studio');
+  await oauth.signInRedirect(account.did,{scope:'atproto '+PUBLISH_SCOPE,signal:AbortSignal.timeout(15000)});
+}
+
+export async function publishEdition(edition) {
+  const signedSession=session;
+  if (!signedSession || !account?.handle) throw Error('Sign in with a Bluesky handle before publishing.');
+  const tokens=await signedSession.getTokenInfo();
+  if (!tokens.scope.split(' ').some(scope=>scope===PUBLISH_SCOPE || scope==='repo:'+COLLECTION)) {
+    throw Object.assign(Error('Authorize publishing to your ATProto repository first.'),{needsGrant:true});
+  }
+  const rkey=await editionKey(edition);
+  const sourceRefs=[...new Set(edition.stops.flatMap(stop=>stop.items.map(item=>item.sourceRef).filter(Boolean)))];
+  const record={$type:COLLECTION,edition,sourceRefs,createdAt:new Date().toISOString()};
+  const uri='at://'+signedSession.sub+'/'+COLLECTION+'/'+rkey;
+  const result=await signedSession.fetchHandler('/xrpc/com.atproto.repo.createRecord',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({repo:signedSession.sub,collection:COLLECTION,rkey,record,validate:false})
+  });
+  if (!result.ok) {
+    if (result.status===401 || result.status===403) throw Object.assign(Error('Authorize publishing to your ATProto repository first.'),{needsGrant:true});
+    const search=new URLSearchParams({repo:signedSession.sub,collection:COLLECTION,rkey});
+    const previous=await signedSession.fetchHandler('/xrpc/com.atproto.repo.getRecord?'+search).catch(()=>null);
+    if (!previous?.ok) throw Error('Publication failed. Your draft is saved. Please try again.');
+    const existing=await previous.json();
+    if (existing.uri!==uri || await editionKey(existing.value?.edition)!==rkey) throw Error('Publication could not be confirmed.');
+    rememberEdition(signedSession.sub,rkey,existing.value);
+  } else {
+    const saved=await result.json();
+    if (saved.uri!==uri) throw Error('Publication could not be confirmed.');
+    rememberEdition(signedSession.sub,rkey,record);
+  }
+  return {did:signedSession.sub,rkey};
 }
 
 export async function signOut() {

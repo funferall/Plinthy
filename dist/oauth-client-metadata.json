@@ -4,7 +4,7 @@
   "client_uri": "https://vitrine-simcluster.funferall.chatgpt.site/",
   "redirect_uris": ["https://vitrine-simcluster.funferall.chatgpt.site/"],
   "grant_types": ["authorization_code", "refresh_token"],
-  "scope": "atproto",
+  "scope": "atproto repo:site.chatgpt.funferall.vitrine-simcluster.exhibition?action=create",
   "response_types": ["code"],
   "application_type": "web",
   "token_endpoint_auth_method": "none",
