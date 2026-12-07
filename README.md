@@ -26,6 +26,10 @@ Every path re-reads the record from its owner's PDS before indexing it.
 
 Nothing from source posts is stored. If an author deletes a post, the exhibition shows "no longer available" and keeps only the curator's label and commentary.
 
+## Curator studio
+
+Tours are built in **Stops and links** as a chain: each stop has a numbered marker and a title, and its works branch off a line that runs down to the next stop. Only the next step is offered: one blank link field under each stop, and one dashed "next stop" under the last. A link is added when the curator presses Enter, pastes or leaves the field; it is looked up straight away (enrich), and focus moves to the next blank field. Pasting several links (separated by spaces or line breaks) into a stop adds them all to that stop; into the next-stop field it makes one stop per link. Removing a stop's last work removes the stop. Notes, labels, layout and order are edited in the **Stop details** panel.
+
 ## Designed share cards
 
 Whoever shares or posts an exhibition can design its card (`dist/cardmaker.js`, in the share dialog under "Link preview card" and at the top of the thread dialog):

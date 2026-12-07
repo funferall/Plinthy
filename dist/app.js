@@ -211,41 +211,91 @@ function itemFields(item, stopIndex, itemIndex) {
   + '<label class="field">Curator commentary<textarea data-entry="commentary"'+attrs+' rows="4" maxlength="1600">'+esc(item.commentary)+'</textarea></label>'
   + '<div class="links">'+sourceLinks(item)+'</div>'+itemControls(stopIndex,itemIndex)+'</details>';
 }
-function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Your first stop will appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button>'+(t.published?'<button class="btn" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div><p class="sub">Draft saved on this device.</p>':'';refreshAddMode()}
+function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Notes, labels and layout for each stop appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button>'+(t.published?'<button class="btn" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div><p class="sub">Draft saved on this device.</p>':'';chain()}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
- main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<label class="field">Links<small>One link per line: Bluesky posts, Standard.site articles, at:// URIs or web pages.</small><textarea id="paste" rows="6" placeholder="https://bsky.app/profile/…/post/…&#10;https://bsky.app/profile/…/post/…&#10;at://…"></textarea></label><label class="field">Add them as<select id="addMode">'+addModeOptions('each')+'</select></label><p class="sub add-preview" id="addPreview" role="status"></p><p class="error" id="error" role="alert"></p><div class="actions"><button class="btn fill" data-do="add">Add to tour</button><button class="textlink" data-do="example">Try example links</button></div></div><aside class="panel"><div class="row"><h2>Tour sequence</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
+ main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
 }
-const examples=['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k','','at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u'].join('\n');
+const exampleStops=[['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k'],['at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u']];
 async function enrich(t,stops,isLocal){for(const s of stops){await Promise.all(s.items.map(async a=>{if(a.input)Object.assign(a,await resolveItem(a.input))}));if(s.autoTitle){s.title=s.items[0].title||s.title;delete s.autoTitle}if(isLocal)write('tours',locals);if(t===current&&!dialog.open){if($('.reader'))reader(t,stopNo,recordNo);else if($('.hero'))home(t)}if($('#sequence')&&draft===t&&!$('#sequence details[open]'))sequence()}}
-// "Add them as": a new stop per link (default), one new stop holding all of them, or an existing stop.
-function addModeOptions(selected){
- return [['each','A new stop for each link'],['group','One new stop with all of them'],...(draft?.stops||[]).map((s,n)=>[String(n),'Works in stop '+pad(n+1)+' · '+s.title])]
-  .map(([value,label])=>'<option value="'+esc(value)+'" '+(value===selected?'selected':'')+'>'+esc(label.length>64?label.slice(0,63)+'…':label)+'</option>').join('');
+
+// ---- Stops and links: the tour as a chain, built one field at a time ----
+// Each stop shows its works and one blank field for another link. Below the last stop sits one
+// blank "next stop" field, so only the immediate next step is ever offered. Filling a field
+// (Enter, paste or leaving it) adds the work at once; enrich() then looks it up.
+const MAX_STOPS=80,MAX_WORKS=50;
+const lookingUp=new WeakSet();
+function chainWork(a,i,j){
+ const pending=lookingUp.has(a);
+ const status=pending?'Looking it up…':a.sourceStatus==='gone'?'No longer available':['withheld','removed'].includes(a.sourceStatus)?'Not shown on Plinthy':'';
+ let host='';try{host=new URL(a.url||a.input).hostname.replace(/^www\./,'')}catch{}
+ const name=a.displayTitle||(pending?(a.input||a.url):a.title)||host||'Work';
+ const by=a.handle?'@'+a.handle:a.author&&a.author!==host?a.author:'';
+ const thumb=!pending&&!unavailable(a)?pic(a.images?.[0]?.thumb||a.image,''):'';
+ return '<li class="chain-link'+(status&&!pending?' chain-muted':'')+'"><span class="chain-dot" aria-hidden="true"></span>'
+  +'<div class="chain-work'+(pending?' chain-pending':'')+'"><span class="chain-num">'+(i+1)+'.'+(j+1)+'</span>'
+  +'<span class="chain-thumb" aria-hidden="true">'+(thumb||'<span class="chain-kind">'+esc((a.kind||'Link').split(' ')[0])+'</span>')+'</span>'
+  +'<span class="chain-text"><span class="chain-name">'+esc(name)+'</span><span class="chain-sub">'+esc([status||a.kind,by||host].filter(Boolean).join(' · '))+'</span></span>'
+  +'<button type="button" class="chain-remove" data-do="chainRemove" data-i="'+i+'" data-j="'+j+'" aria-label="Remove work '+(j+1)+' from stop '+(i+1)+'">×</button></div></li>';
 }
-function refreshAddMode(){const el=$('#addMode');if(!el)return;const keep=el.value;el.innerHTML=addModeOptions(draft.stops[+keep]||['each','group'].includes(keep)?keep:'each');previewAdd()}
-function pastedLinks(){return ($('#paste')?.value||'').split('\n').map(v=>v.trim()).filter(Boolean)}
-// What "Add to tour" will do, or why it can't.
-function addPlan(){
- const links=pastedLinks(),mode=$('#addMode')?.value||'each',n=links.length;
- if(!n)return {links,mode};
- const works=n+(n===1?' link':' links');
- if(mode==='each')return {links,mode,text:works+' → '+n+(n===1?' new stop':' new stops'),error:draft.stops.length+n>80?'A tour holds up to 80 stops; this would make '+(draft.stops.length+n)+'.':''};
- if(mode==='group')return {links,mode,text:works+' → 1 new stop',error:n>50?'A stop holds up to 50 works.':draft.stops.length>=80?'A tour holds up to 80 stops.':''};
- const s=draft.stops[+mode];
- if(!s)return {links,mode:'each'};
- return {links,mode,stop:s,text:works+' → added to stop '+pad(+mode+1)+' ('+(s.items.length+n)+' works)',error:s.items.length+n>50?'A stop holds up to 50 works.':''};
+function chainField(i,slot,placeholder){
+ return '<li class="chain-link chain-blank"><span class="chain-dot" aria-hidden="true"></span><div class="chain-field">'
+  +'<input type="text" inputmode="url" autocomplete="off" spellcheck="false" data-chain-add="'+i+'" data-slot="'+slot+'" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'">'
+  +'<p class="chain-error" role="alert"></p></div></li>';
 }
-function previewAdd(){const el=$('#addPreview');if(!el)return;const plan=addPlan();el.textContent=plan.error||plan.text||'';el.classList.toggle('error',Boolean(plan.error))}
-function add(){const box=$('#paste'),err=$('#error');err.textContent='';try{
- const plan=addPlan();
- if(!plan.links.length)throw Error('Paste at least one link.');
- if(plan.error)throw Error(plan.error);
- const items=plan.links.map((input,k)=>{try{return {...fallbackItem(input),input}}catch(e){throw Error((plan.links.length>1?'Line '+(k+1)+': ':'')+e.message)}});
- let added,message;
- if(plan.stop){plan.stop.items.push(...items);added=[{items}];message='Added '+items.length+(items.length===1?' work':' works')+' to stop '+pad(draft.stops.indexOf(plan.stop)+1)}
- else{added=(plan.mode==='group'?[items]:items.map(a=>[a])).map(group=>({id:crypto.randomUUID(),title:group[0].title,autoTitle:true,note:'',items:group}));draft.stops.push(...added);message='Added '+added.length+(added.length===1?' stop':' stops')}
- persist(draft);box.value='';sequence();notify(message);enrich(draft,added,true)
-}catch(e){err.textContent=e.message;box.focus()}}
+function chain(focusSlot){
+ const box=$('#chain');if(!box)return;
+ const active=document.activeElement,keep=active&&box.contains(active)&&active.dataset.slot?{slot:active.dataset.slot,value:active.value,start:active.selectionStart,end:active.selectionEnd}:null;
+ const t=draft,n=t.stops.length;
+ const stops=t.stops.map((s,i)=>'<li class="chain-stop">'
+  +'<div class="chain-head"><span class="chain-marker" aria-hidden="true">'+pad(i+1)+'</span>'
+  +'<input class="chain-title" data-chain-title data-i="'+i+'" data-slot="title-'+i+'" value="'+esc(s.title)+'" maxlength="140" placeholder="Stop '+(i+1)+' title" aria-label="Stop '+(i+1)+' title">'
+  +'<span class="chain-count">'+s.items.length+(s.items.length===1?' work':' works')+'</span></div>'
+  +'<ol class="chain-links" aria-label="Works in stop '+(i+1)+'">'+s.items.map((a,j)=>chainWork(a,i,j)).join('')
+  +(s.items.length<MAX_WORKS?chainField(i,'link-'+i,'Add another link to stop '+(i+1)):'')+'</ol></li>').join('');
+ const next=n<MAX_STOPS?'<li class="chain-stop chain-next"><div class="chain-head"><span class="chain-marker" aria-hidden="true">'+pad(n+1)+'</span><span class="chain-next-label">'+(n?'Next stop':'First stop')+'</span></div>'
+  +'<ol class="chain-links">'+chainField(-1,'new',n?'Paste a link to start stop '+(n+1):'Paste a link to start the first stop')+'</ol></li>':'';
+ box.innerHTML='<ol class="chain-list">'+stops+next+'</ol>';
+ const target=focusSlot?{slot:focusSlot,value:''}:keep;
+ const el=target&&box.querySelector('[data-slot="'+target.slot+'"]');
+ if(el){el.value=target.value;el.focus({preventScroll:!focusSlot});if(focusSlot)el.scrollIntoView({block:'nearest'});else try{el.setSelectionRange(target.start,target.end)}catch{}}
+}
+// Add the links typed or pasted in a chain field: to that stop, or as new stops (one per link).
+function chainAdd(el){
+ const err=el.parentElement.querySelector('.chain-error'),value=el.value.trim();
+ if(!value)return;
+ // Several links separated by spaces or line breaks; anything else is one (possibly bad) entry.
+ const parts=value.split(/\s+/),links=parts.length>1&&parts.every(v=>v.includes('://'))?parts:[value];
+ let items;
+ try{items=links.map((input,k)=>{try{return {...fallbackItem(input),input}}catch(e){throw Error((links.length>1?'Link '+(k+1)+': ':'')+e.message)}})}
+ catch(e){err.textContent=e.message;el.setAttribute('aria-invalid','true');return}
+ const i=+el.dataset.chainAdd;let added,focus;
+ if(i>=0){
+  const s=draft.stops[i];
+  if(s.items.length+items.length>MAX_WORKS){err.textContent='A stop holds up to '+MAX_WORKS+' works.';return}
+  s.items.push(...items);added=[s];focus='link-'+i;
+ }else{
+  if(draft.stops.length+items.length>MAX_STOPS){err.textContent='A tour holds up to '+MAX_STOPS+' stops.';return}
+  added=items.map(a=>({id:crypto.randomUUID(),title:a.title,autoTitle:true,note:'',items:[a]}));
+  draft.stops.push(...added);focus='link-'+(draft.stops.length-1);
+ }
+ if(links.length>1)notify(i>=0?'Added '+items.length+' works to stop '+pad(i+1):'Added '+added.length+' stops');
+ items.forEach(a=>lookingUp.add(a));
+ el.value='';persist(draft);sequence();chain(focus);
+ enrich(draft,added,true).finally(()=>{items.forEach(a=>lookingUp.delete(a));chain()});
+}
+function chainRemove(i,j){
+ const s=draft.stops[i];if(!s)return;
+ s.items.splice(j,1);
+ if(!s.items.length){const k=stopKey(draft,i);saved=saved.filter(m=>m.t!==draft.id||m.s!==k);write('saved',saved);draft.stops.splice(i,1);count();notify('Stop '+pad(i+1)+' removed')}
+ else if(s.lead>=s.items.length)s.lead=0;
+ persist(draft);sequence();chain(draft.stops[i]?'link-'+i:'new');
+}
+function addExampleStops(){
+ const added=exampleStops.slice(0,MAX_STOPS-draft.stops.length).map(group=>({id:crypto.randomUUID(),title:'',autoTitle:true,note:'',items:group.map(input=>({...fallbackItem(input),input}))}));
+ added.forEach(s=>{s.title=s.items[0].title;s.items.forEach(a=>lookingUp.add(a))});
+ draft.stops.push(...added);persist(draft);sequence();chain();
+ enrich(draft,added,true).finally(()=>{added.forEach(s=>s.items.forEach(a=>lookingUp.delete(a)));chain()});
+}
 function serial(t) {
  return {v:3,id:t.id,title:t.title,curator:t.curator,date:t.date,description:t.description,
   stops:t.stops.map(s=>({title:s.title,note:s.note,layout:stopLayout(s),lead:s.lead||0,items:s.items.map(a=>({
@@ -597,15 +647,16 @@ document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDef
  case 'copy':$('#shareurl').select();navigator.clipboard?.writeText($('#shareurl').value).then(()=>notify('Link copied')).catch(()=>notify('Select the link and copy it.'));break;
  case 'editTour':case 'copyTour':openEditor(current,i,+b.dataset.j,act==='copyTour');break;
  case 'new':persist(blank());studio();$('[data-field="title"]').select();break;
- case 'example':$('#paste').value=examples;$('#paste').focus();previewAdd();break;
- case 'add':add();break;
+ case 'example':addExampleStops();break;
+ case 'chainRemove':chainRemove(i,+b.dataset.j);break;
  case 'up':case 'down':case 'remove':{const s=draft.stops;if(act==='remove'){const k=stopKey(draft,i);saved=saved.filter(m=>m.t!==draft.id||m.s!==k);write('saved',saved);s.splice(i,1);count()}else{const n=i+(act==='up'?-1:1);if(n>=0&&n<s.length)[s[i],s[n]]=[s[n],s[i]]}persist(draft);sequence();break}
  }});
 document.addEventListener('input',e=>{
  const el=e.target;
  if (el.matches('select[data-stop]')) return;
  if (el.id==='handle') {scheduleSuggestions(el);return}
- if (el.id==='paste') {previewAdd();return}
+ if (el.dataset.chainAdd!==undefined) {el.removeAttribute('aria-invalid');el.parentElement.querySelector('.chain-error').textContent='';return}
+ if (el.dataset.chainTitle!==undefined) {const i=+el.dataset.i,s=draft.stops[i];if(!s)return;s.title=el.value;delete s.autoTitle;persist(draft);const row=$('#sequence details[data-stop-index="'+i+'"]');if(row){row.querySelector('summary').textContent=pad(i+1)+'  '+s.title;const f=row.querySelector('[data-stop="title"]');if(f)f.value=s.title}return}
  if (el.dataset.entry) {
   const item=draft.stops[+el.dataset.i]?.items[+el.dataset.j];
   if (!item) return;
@@ -622,11 +673,15 @@ document.addEventListener('input',e=>{
   return;
  }
 if(el.dataset.field){draft[el.dataset.field]=el.value;persist(draft);if(el.dataset.field==='title'&&$('#choose option:checked'))$('#choose option:checked').textContent=el.value}if(el.dataset.stop){const i=+el.dataset.i,s=draft.stops[i];s[el.dataset.stop]=el.value;if(el.dataset.stop==='title'){delete s.autoTitle;el.closest('details').querySelector('summary').textContent=pad(i+1)+'  '+s.title}persist(draft)}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset?.chainAdd!==undefined){e.preventDefault();chainAdd(e.target)}});
+// Single-line fields can glue pasted lines together, so a multi-line paste is inserted with the
+// line breaks turned into spaces (chainAdd splits on whitespace).
+document.addEventListener('paste',e=>{const el=e.target;if(el.dataset?.chainAdd===undefined)return;const text=e.clipboardData?.getData('text')||'';if(/\s/.test(text.trim())){e.preventDefault();el.setRangeText(text.trim().replace(/\s+/g,' '),el.selectionStart,el.selectionEnd,'end')}setTimeout(()=>chainAdd(el))});
+document.addEventListener('focusout',e=>{if(e.target.dataset?.chainAdd!==undefined&&e.target.value.trim()&&e.target.isConnected)chainAdd(e.target)});
 document.addEventListener('focusout',e=>{if(e.target.dataset.entry==='originalUrl'&&!e.target.validity.valid)e.target.reportValidity()});
 document.addEventListener('change',e=>{
  const el=e.target;
  if(el.id==='choose'){write('currentDraft',el.value);studio()}
- if(el.id==='addMode')previewAdd();
  if(el.id==='jump-stop' && current) location.hash=walkLink(current,+el.value);
  if(el.dataset.stop==='layout'){draft.stops[+el.dataset.i].layout=el.value;persist(draft)}
  if(el.hasAttribute('data-move-work') && el.value!=='') arrangeWork(+el.dataset.i,+el.dataset.j,'moveWork',+el.value);
