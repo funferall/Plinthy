@@ -1,0 +1,12 @@
+{
+  "client_id": "https://vitrine-simcluster.funferall.chatgpt.site/oauth-client-metadata.json",
+  "client_name": "Vitrine",
+  "client_uri": "https://vitrine-simcluster.funferall.chatgpt.site/",
+  "redirect_uris": ["https://vitrine-simcluster.funferall.chatgpt.site/"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "scope": "atproto",
+  "response_types": ["code"],
+  "application_type": "web",
+  "token_endpoint_auth_method": "none",
+  "dpop_bound_access_tokens": true
+}

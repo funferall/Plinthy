@@ -1,5 +1,6 @@
 import {fallbackItem,resolveItem} from './resolver.js';
 const $=s=>document.querySelector(s);
+let signedHandle = '';
 const main=$('#content'), dialog=$('#dialog');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -39,33 +40,105 @@ function shelf(){const cards=saved.map(m=>{const t=get(m.t);const i=t?.stops.fin
  main.innerHTML='<section class="wrap page"><h1>Saved stops</h1>'+(cards?'<p class="sub">Kept on this device.</p><div class="grid shelf">'+cards+'</div>':'<div class="empty">'+icon('book')+'<p>Bookmark a stop to return to it here.</p><a class="btn fill" href="#/">Explore the exhibition</a></div>')+'</section>'}
 function images(a){const pics=[{image:a.image,alt:a.alt},...(a.relatedImages||[]),...(a.images||[]).map(i=>({image:i.url||i.image,alt:i.alt}))];return pics.filter((p,i)=>safe(p.image)&&pics.findIndex(v=>v.image===p.image)===i)}
 function artButton(p){return '<button class="art" data-do="enlarge" data-src="'+esc(p.image)+'" data-alt="'+esc(p.alt||'Artwork')+'" aria-label="Enlarge artwork">'+pic(p.image,p.alt)+'<span class="enlarge">'+icon('expand')+'</span></button>'}
+function sourceLinks(item) {
+ const original = item.originalUrl || (!item.sourcePage && item.url);
+ const label = /^https:\/\/bsky\.app\/profile\/[^/]+\/post\//.test(original)
+   ? 'Open on Bluesky' : /^https:\/\/x\.com\//.test(original) ? 'Open on X' : 'Open original';
+ const capture = item.sourcePage ? external(item.url,'View source capture') : '';
+ const search = !original && item.sourcePage && item.url?.startsWith('media/whales-') && item.handle
+  ? external('https://x.com/search?'+new URLSearchParams({q:'from:'+item.handle.replace(/^@/,'')+(item.text?' '+item.text.trim().split(/\s+/).slice(0,5).filter(v=>!v.startsWith('@')).join(' '):''),f:'live'}),'Find on X')
+  : '';
+ return external(original,label)+capture+external(item.relatedUrl,'Visit linked work')+search;
+}
+function editButton(t, i, j) {
+ const action = locals.includes(t) && !built.includes(t) ? 'editTour' : 'copyTour';
+ return '<button class="btn edit-btn" data-do="'+action+'" data-i="'+i+'" data-j="'+j+'">'+(action==='editTour'?'Edit exhibit':'Make an annotated copy')+'</button>';
+}
 function reader(t,i,j){
  const s=t.stops[i];stopNo=i;recordNo=Math.max(0,Math.min(Number.isInteger(j)?j:0,s.items.length-1));const a=s.items[recordNo],p=images(a)[0],collection=s.items.flatMap(images),multi=collection.length>1;
- const others=a.sourcePage?[]:all().filter(y=>y.id!==t.id&&y.id!==t.origin&&y.origin!==t.id).flatMap(y=>y.stops.map((v,n)=>({y,n,items:v.items}))).filter(v=>v.items.some(b=>a.atUri?b.atUri===a.atUri:b.url===a.url));
- main.innerHTML='<section class="wrap reader"><div class="row reader-head"><a class="textlink" href="'+link(t)+'">'+esc(tourTitle(t))+'</a><div class="actions"><button class="btn" data-do="index" aria-label="Tour index">'+icon('list')+'Tour index</button><button class="btn" data-do="shareStop" aria-label="Share stop">'+icon('share')+'Share stop</button>'+bookmark(t,i)+'</div></div><div class="reader-title"><div class="label">Stop '+pad(i+1)+' / '+pad(t.stops.length)+'</div><h1>'+esc(s.title)+'</h1><p class="sub">'+esc(s.note)+'</p></div><div class="works"><div>'+(comp&&multi?'<div class="compare">'+collection.map(v=>'<figure>'+artButton(v)+'<figcaption>'+esc(v.alt)+'</figcaption></figure>').join('')+'</div>':p?artButton(p):'<div class="quote">'+esc(a.text||a.title||s.title)+'</div>')+(s.items.length>1?'<div class="rail" aria-label="Records in this stop">'+s.items.map((v,k)=>'<a class="mini" aria-current="'+(k===recordNo)+'" aria-label="Record '+(k+1)+' by '+esc(v.author)+'" href="'+link(t,i,k)+'">'+(pic(v.image)||pad(k+1))+'</a>').join('')+'</div>':'')+(multi?'<button class="btn" data-do="compare" aria-pressed="'+comp+'">'+icon('compare')+(comp?'View one work':'Compare images')+'</button>':'')+'</div><aside class="details"><div class="meta muted">Record '+pad(recordNo+1)+' / '+pad(s.items.length)+'</div><h2>'+esc(a.author||'Source')+'</h2><p class="sub">'+esc(a.handle)+'</p>'+((p||comp)&&a.text?'<p class="record-text">'+esc(a.text)+'</p>':'')+'<p class="sub">'+esc(a.date)+'</p><div class="links">'+external(a.url,a.sourcePage?'View source capture':'Open original')+external(a.relatedUrl,'Visit linked work')+'</div>'+(others.length?'<div class="meta">Also exhibited in</div>'+others.map(v=>'<a class="textlink" href="'+link(v.y,v.n)+'">'+esc(v.y.title)+'</a>').join('<br>'):'')+'</aside></div><div class="reader-foot row"><a class="btn" href="'+link(t,i?i-1:undefined)+'">'+(i?'Previous stop':'Tour overview')+'</a><span>'+pad(i+1)+' / '+pad(t.stops.length)+'</span><a class="btn fill" href="'+link(t,i+1<t.stops.length?i+1:undefined)+'">'+(i+1<t.stops.length?'Next stop':'Finish tour')+'</a></div></section>';
+ const others=a.sourcePage&&!a.atUri?[]:all().filter(y=>y.id!==t.id&&y.id!==t.origin&&y.origin!==t.id).flatMap(y=>y.stops.map((v,n)=>({y,n,items:v.items}))).filter(v=>v.items.some(b=>a.atUri?b.atUri===a.atUri:b.url===a.url));
+ main.innerHTML='<section class="wrap reader"><div class="row reader-head"><a class="textlink" href="'+link(t)+'">'+esc(tourTitle(t))+'</a><div class="actions"><button class="btn" data-do="index" aria-label="Tour index">'+icon('list')+'Tour index</button><button class="btn" data-do="shareStop" aria-label="Share stop">'+icon('share')+'Share stop</button>'+bookmark(t,i)+'</div></div><div class="reader-title"><div class="label">Stop '+pad(i+1)+' / '+pad(t.stops.length)+'</div><h1>'+esc(s.title)+'</h1><p class="sub">'+esc(s.note)+'</p></div><div class="works"><div>'+(comp&&multi?'<div class="compare">'+collection.map(v=>'<figure>'+artButton(v)+'<figcaption>'+esc(v.alt)+'</figcaption></figure>').join('')+'</div>':p?artButton(p):'<div class="quote">'+esc(a.text||a.title||s.title)+'</div>')+(s.items.length>1?'<div class="rail" aria-label="Records in this stop">'+s.items.map((v,k)=>'<a class="mini" aria-current="'+(k===recordNo)+'" aria-label="Record '+(k+1)+' by '+esc(v.displayTitle||v.author)+'" href="'+link(t,i,k)+'">'+(pic(v.image)||pad(k+1))+'</a>').join('')+'</div>':'')+(multi?'<button class="btn" data-do="compare" aria-pressed="'+comp+'">'+icon('compare')+(comp?'View one work':'Compare images')+'</button>':'')+'</div><aside class="details"><div class="meta muted">Record '+pad(recordNo+1)+' / '+pad(s.items.length)+'</div><h2>'+esc(a.displayTitle||a.author||'Source')+'</h2>'+(a.displayTitle?'<p>'+esc(a.author)+'</p>':'')+'<p class="sub">'+esc(a.handle)+'</p>'+((p||comp)&&a.text?'<p class="record-text">'+esc(a.text)+'</p>':'')+'<p class="sub">'+esc(a.date)+'</p><div class="links">'+sourceLinks(a)+'</div>'+(others.length?'<div class="meta">Also exhibited in</div>'+others.map(v=>'<a class="textlink" href="'+link(v.y,v.n)+'">'+esc(v.y.title)+'</a>').join('<br>'):'')+(a.commentary?'<section class="commentary"><h3>Curator commentary</h3><p>'+esc(a.commentary)+'</p></section>':'')+'<div class="actions">'+editButton(t,i,recordNo)+'</div></aside></div><div class="reader-foot row"><a class="btn" href="'+link(t,i?i-1:undefined)+'">'+(i?'Previous stop':'Tour overview')+'</a><span>'+pad(i+1)+' / '+pad(t.stops.length)+'</span><a class="btn fill" href="'+link(t,i+1<t.stops.length?i+1:undefined)+'">'+(i+1<t.stops.length?'Next stop':'Finish tour')+'</a></div></section>';
 }
-function blank(){return {id:'local-'+crypto.randomUUID(),title:'Untitled exhibition',curator:'Independent curator',description:'',date:new Date().toISOString().slice(0,10),stops:[]}}
+function blank(){return {id:'local-'+crypto.randomUUID(),title:'Untitled exhibition',curator:signedHandle ? '@'+signedHandle : 'Independent curator',description:'',date:new Date().toISOString().slice(0,10),stops:[]}}
 function persist(t){const k=locals.findIndex(x=>x.id===t.id);if(k<0)locals.push(t);else locals[k]=t;write('tours',locals);write('currentDraft',t.id)}
-function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><div class="sub">'+s.items.map(a=>esc(a.kind||'Source')+' · '+esc(a.author)).join('<br>')+'</div><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Your first stop will appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+link(t,0)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share tour</button></div><p class="sub">Saved on this device. Share a link to this edition.</p>':''}
+function itemFields(item, stopIndex, itemIndex) {
+ const attrs = ' data-i="'+stopIndex+'" data-j="'+itemIndex+'"';
+ const name = item.title || item.author || 'Source';
+ return '<details class="item-editor" data-item="'+itemIndex+'"><summary>'+pad(itemIndex+1)+' · '+esc(name)+'</summary>'
+  + '<label class="field">Exhibit label<input data-entry="displayTitle"'+attrs+' maxlength="140" value="'+esc(item.displayTitle)+'" placeholder="'+esc(name)+'"></label>'
+  + '<label class="field">Original source link<input data-entry="originalUrl"'+attrs+' type="url" value="'+esc(item.originalUrl || (!item.sourcePage && item.url) || '')+'" placeholder="https://bsky.app/profile/…/post/…"></label>'
+  + '<label class="field">Curator commentary<textarea data-entry="commentary"'+attrs+' rows="4" maxlength="1600">'+esc(item.commentary)+'</textarea></label>'
+  + '<div class="links">'+sourceLinks(item)+'</div></details>';
+}
+function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label><div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Your first stop will appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+link(t,0)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share tour</button></div><p class="sub">Saved on this device. Share a link to this edition.</p>':''}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
  main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<label class="field">Source links<small>One link per line. Leave a blank line between stops. Paste Bluesky posts, Standard.site articles, AT URIs, or web links.</small><textarea id="paste" rows="6" placeholder="https://bsky.app/profile/…/post/…&#10;https://…&#10;&#10;at://…"></textarea></label><p class="error" id="error" role="alert"></p><div class="actions"><button class="btn fill" data-do="add">Add stops</button><button class="textlink" data-do="example">Try example links</button></div></div><aside class="panel"><div class="row"><h2>Tour sequence</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
 }
 const examples=['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k','','at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u'].join('\n');
 async function enrich(t,stops,isLocal){for(const s of stops){await Promise.all(s.items.map(async a=>{if(a.input)Object.assign(a,await resolveItem(a.input))}));if(s.autoTitle){s.title=s.items[0].title||s.title;delete s.autoTitle}if(isLocal)write('tours',locals);if(t===current&&!dialog.open){if($('.reader'))reader(t,stopNo,recordNo);else if($('.hero'))home(t)}if($('#sequence')&&draft===t&&!$('#sequence details[open]'))sequence()}}
 function add(){const box=$('#paste'),err=$('#error');err.textContent='';try{if(!box.value.trim())throw Error('Paste a link to add a stop.');const groups=box.value.trim().split(/\n[ \t]*\n+/).map(g=>g.split('\n').map(v=>v.trim()).filter(Boolean));if(groups.length+draft.stops.length>80||groups.some(g=>g.length>50))throw Error('Each tour supports up to 80 stops and 50 links per stop.');const stops=groups.map(g=>{const items=g.map(input=>({...fallbackItem(input),input}));return {id:crypto.randomUUID(),title:items[0].title,autoTitle:true,note:'',items}});draft.stops.push(...stops);persist(draft);box.value='';sequence();notify('Added '+stops.length+(stops.length===1?' stop':' stops'));enrich(draft,stops,true)}catch(e){err.textContent=e.message;box.focus()}}
-function serial(t){return {v:1,id:t.id,title:t.title,curator:t.curator,date:t.date,description:t.description,stops:t.stops.map(s=>({title:s.title,note:s.note,links:s.items.map(a=>a.input||a.atUri||a.url)}))}}
+function serial(t) {
+ return {v:2,id:t.id,title:t.title,curator:t.curator,date:t.date,description:t.description,
+  stops:t.stops.map(s=>({title:s.title,note:s.note,items:s.items.map(a=>({
+    ...(a.capture ? {capture:a.capture} : {input:a.input||a.atUri||a.url}),
+    commentary:a.commentary||undefined,displayTitle:a.displayTitle||undefined,originalUrl:a.originalUrl||undefined
+  }))}))};
+}
+function restoreItem(data) {
+ let item;
+ if (Array.isArray(data.capture)) {
+  const [tourId,stopIndex,itemIndex] = data.capture;
+  const archived = built.find(t=>t.id===tourId)?.stops[stopIndex]?.items[itemIndex];
+  if (!archived) throw Error('Unknown source capture');
+  item = {...archived,capture:data.capture};
+ } else {
+  item = {...fallbackItem(data.input),input:data.input};
+ }
+ if (typeof data.commentary === 'string') item.commentary = data.commentary.slice(0,1600);
+ if (typeof data.displayTitle === 'string') item.displayTitle = data.displayTitle.slice(0,140);
+ if (typeof data.originalUrl === 'string' && /^https:\/\//i.test(data.originalUrl)) item.originalUrl=data.originalUrl.slice(0,2048);
+ return item;
+}
 function encode(obj){return btoa(Array.from(new TextEncoder().encode(JSON.stringify(obj)),v=>String.fromCharCode(v)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
-function restore(k){if(!k||k.length>120000)throw Error();const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));if(d.v!==1||!Array.isArray(d.stops)||!d.stops.length||d.stops.length>80)throw Error();let hash=2166136261;for(const c of k)hash=Math.imul(hash^c.charCodeAt(0),16777619);const str=(v,n)=>String(v||'').slice(0,n);
-return {id:'edition-'+(hash>>>0).toString(36),origin:str(d.id,80),title:str(d.title,140),curator:str(d.curator,140),date:str(d.date,10),description:str(d.description,350),stops:d.stops.map(s=>{if(!Array.isArray(s.links)||!s.links.length||s.links.length>50)throw Error();return {title:str(s.title,140),note:str(s.note,800),items:s.links.map(input=>({...fallbackItem(input),input}))}})}}
+function restore(k){if(!k||k.length>120000)throw Error();const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));if(![1,2].includes(d.v)||!Array.isArray(d.stops)||!d.stops.length||d.stops.length>80)throw Error();let hash=2166136261;for(const c of k)hash=Math.imul(hash^c.charCodeAt(0),16777619);const str=(v,n)=>String(v||'').slice(0,n);
+return {id:'edition-'+(hash>>>0).toString(36),origin:str(d.id,80),title:str(d.title,140),curator:str(d.curator,140),date:str(d.date,10),description:str(d.description,350),stops:d.stops.map(s=>{const entries=d.v===1?s.links?.map(input=>({input})):s.items;if(!Array.isArray(entries)||!entries.length||entries.length>50)throw Error();return {title:str(s.title,140),note:str(s.note,800),items:entries.map(restoreItem)}})}}
 function share(t,i,j){const u=new URL(location.href);if(built.includes(t)||t===shared)u.hash=link(t,i,j);else{const token=encode(serial(t));if(token.length>120000){notify('This edition is too large for a portable link. Split it into smaller tours.');return}u.hash='#/open/'+token+(i!==undefined?'/'+(i+1)+(j?'/'+(j+1):''):'')}
  modal(i===undefined?'Share exhibition':'Share this stop','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(u.href)+'"></label><button class="btn fill" data-do="copy">Copy link</button>');$('#shareurl').select()}
+let editTarget;
+function openEditor(t, i, j, copy) {
+ let editable = t;
+ if (copy) {
+  editable = {...blank(),title:t.title+' — annotated edition',description:t.description,
+   stops:t.stops.map((s,index)=>({...s,id:crypto.randomUUID(),items:s.items.map((a,k)=>({
+     ...a,...(built.includes(t)?{capture:[t.id,index,k]}:{})
+   }))}))};
+ }
+ persist(editable);
+ editTarget = {i,j};
+ location.hash='#/studio';
+}
+function focusEditor() {
+ if (!editTarget) return;
+ const {i,j}=editTarget;
+ editTarget=null;
+ const stop=$('[data-stop-index="'+i+'"]');
+ const item=stop?.querySelector('[data-item="'+j+'"]');
+ if (item) {
+  stop.open=true;
+  item.open=true;
+  item.querySelector('[data-entry="commentary"]').focus();
+ }
+}
 function missing(){main.innerHTML='<section class="wrap page"><h1>Exhibition unavailable</h1><a class="textlink" href="#/exhibitions">Browse exhibitions</a></section>'}
 function route(){if(dialog.open)dialog.close();const [view,id,number,item]=location.hash.replace(/^#\/?/,'').split('/');const base=[view,id,number].join('/');const changed=base!==last;if(changed)comp=false;last=base;current=null;count();
  for(const a of document.querySelectorAll('[data-nav]'))a.classList.toggle('active',a.dataset.nav===(view==='exhibitions'||view==='saved'?view:view==='studio'?'studio':'view'));
  if(view==='studio')studio();else if(view==='exhibitions')catalog();else if(view==='saved')shelf();else if(!view||view==='tour'||view==='open'){let refresh=false;if(view==='open'&&key!==id){try{shared=restore(id);key=id;refresh=true}catch{missing();return}}const t=view==='open'?shared:!view?built[0]:get(id);if(!t?.stops.length){missing();return}current=t;if(number!==undefined){const i=Number(number)-1;if(!Number.isInteger(i)||!t.stops[i]){missing();return}reader(t,i,Number(item||1)-1)}else home(t);if(refresh)enrich(t,t.stops,false)}else missing();
- document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':'Exhibitions')+' · Vitrine';if(changed){window.scrollTo(0,0);main.focus({preventScroll:true})}}
+ document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':'Exhibitions')+' · Vitrine';if(changed){window.scrollTo(0,0);main.focus({preventScroll:true})}if(view==='studio')focusEditor()}
 document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDefault();main.focus();main.scrollIntoView();return}const b=e.target.closest('[data-do]');if(!b){if(e.target===dialog)dialog.close();return}const i=Number(b.dataset.i),act=b.dataset.do;
  switch(act){
+ case 'account':openAccount();break;
+ case 'chooseHandle':$('#handle').value=b.dataset.handle;$('#suggestions').hidden=true;$('#handle').focus();break;
+ case 'signOut':auth().then(m=>m.signOut()).then(()=>dialog.close()).catch(()=>notify('Could not sign out. Try again.'));break;
  case 'close':dialog.close();break;
  case 'index':modal('Tour index',current.stops.map((s,n)=>'<a data-do="close" class="indexitem" href="'+link(current,n)+'"><span class="meta">'+pad(n+1)+'</span>'+esc(s.title)+'</a>').join(''));break;
  case 'enlarge':dialog.className='light';$('#dialogbody').innerHTML='<div class="row"><span>'+esc(b.dataset.alt)+'</span>'+closeButton+'</div>'+pic(b.dataset.src,b.dataset.alt);dialog.showModal();break;
@@ -74,13 +147,119 @@ document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDef
  case 'mark':{const t=get(b.dataset.t),s=stopKey(t,i),on=marked(t,i);if(!on&&t===shared&&!locals.some(v=>v.id===t.id)){locals.push(t);write('tours',locals)}saved=saved.filter(m=>!(m.t===t.id&&m.s===s));if(!on)saved.push({t:t.id,s});write('saved',saved);count();b.setAttribute('aria-pressed',String(!on));b.setAttribute('aria-label',(on?'Save ':'Unsave ')+t.stops[i].title);if(location.hash==='#/saved')shelf();notify(on?'Bookmark removed':'Stop saved');break}
  case 'share':share(current);break;case 'shareStop':share(current,stopNo,recordNo);break;case 'shareDraft':share(draft);break;
  case 'copy':$('#shareurl').select();navigator.clipboard?.writeText($('#shareurl').value).then(()=>notify('Link copied')).catch(()=>notify('Select the link and copy it.'));break;
+ case 'editTour':case 'copyTour':openEditor(current,i,+b.dataset.j,act==='copyTour');break;
  case 'new':persist(blank());studio();$('[data-field="title"]').select();break;
  case 'example':$('#paste').value=examples;$('#paste').focus();break;
  case 'add':add();break;
  case 'up':case 'down':case 'remove':{const s=draft.stops;if(act==='remove'){const k=stopKey(draft,i);saved=saved.filter(m=>m.t!==draft.id||m.s!==k);write('saved',saved);s.splice(i,1);count()}else{const n=i+(act==='up'?-1:1);if(n>=0&&n<s.length)[s[i],s[n]]=[s[n],s[i]]}persist(draft);sequence();break}
  }});
-document.addEventListener('input',e=>{const el=e.target;if(el.dataset.field){draft[el.dataset.field]=el.value;persist(draft);if(el.dataset.field==='title'&&$('#choose option:checked'))$('#choose option:checked').textContent=el.value}if(el.dataset.stop){const i=+el.dataset.i,s=draft.stops[i];s[el.dataset.stop]=el.value;if(el.dataset.stop==='title'){delete s.autoTitle;el.closest('details').querySelector('summary').textContent=pad(i+1)+'  '+s.title}persist(draft)}});
+document.addEventListener('input',e=>{
+ const el=e.target;
+ if (el.id==='handle') {scheduleSuggestions(el);return}
+ if (el.dataset.entry) {
+  const item=draft.stops[+el.dataset.i]?.items[+el.dataset.j];
+  if (!item) return;
+  let value=el.value;
+  if (el.dataset.entry==='originalUrl') {
+   value=value.trim();
+   let valid=!value;
+   try { valid=new URL(value).protocol==='https:' } catch {}
+   el.setCustomValidity(valid?'':'Enter a full HTTPS URL.');
+   if (!valid) return;
+  }
+  item[el.dataset.entry]=value;
+  persist(draft);
+  return;
+ }
+if(el.dataset.field){draft[el.dataset.field]=el.value;persist(draft);if(el.dataset.field==='title'&&$('#choose option:checked'))$('#choose option:checked').textContent=el.value}if(el.dataset.stop){const i=+el.dataset.i,s=draft.stops[i];s[el.dataset.stop]=el.value;if(el.dataset.stop==='title'){delete s.autoTitle;el.closest('details').querySelector('summary').textContent=pad(i+1)+'  '+s.title}persist(draft)}});
+document.addEventListener('focusout',e=>{if(e.target.dataset.entry==='originalUrl'&&!e.target.validity.valid)e.target.reportValidity()});
 document.addEventListener('change',e=>{if(e.target.id==='choose'){write('currentDraft',e.target.value);studio()}});
 document.addEventListener('keydown',e=>{if(!$('.reader')||dialog.open||e.altKey||e.ctrlKey||e.metaKey)return;const n=stopNo+({'ArrowRight':1,'ArrowLeft':-1}[e.key]||0);if(n!==stopNo&&current.stops[n]){e.preventDefault();location.hash=link(current,n)}});
-window.addEventListener('hashchange',route);route();
+let searchTimer;
+let pendingSearch;
+const auth = () => import('./auth.js');
 
+function openAccount() {
+ const button = $('#account');
+ if (button.dataset.signed) {
+  modal('Bluesky account','<p class="sub">'+esc(button.textContent)+'</p><button class="btn" data-do="signOut">Sign out</button>');
+  return;
+ }
+ modal('Sign in with Bluesky', '<form class="sign-in"><label class="field">Bluesky handle'
+   +'<input id="handle" name="handle" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="name.bsky.social" aria-controls="suggestions" aria-describedby="handleHint"></label>'
+   +'<p class="sub" id="handleHint">Type a handle or a display name, then choose an account.</p>'
+   +'<ul id="suggestions" aria-label="Suggested accounts" hidden></ul>'
+   +'<p class="error" id="authStatus" role="status"></p>'
+   +'<div class="actions"><button type="submit" class="btn fill">Continue to Bluesky</button></div></form>');
+ $('#handle').focus();
+}
+
+function scheduleSuggestions(field) {
+ clearTimeout(searchTimer);
+ pendingSearch?.abort();
+ const list = $('#suggestions');
+ list.replaceChildren();
+ list.hidden = true;
+ const query = field.value.trim().replace(/^@/,'');
+ if (query.length < 2) return;
+ const controller = new AbortController();
+ pendingSearch = controller;
+ searchTimer = setTimeout(async () => {
+  try {
+   const actors = await (await auth()).getSuggestions(query,controller.signal);
+   if (controller.signal.aborted || !dialog.open || !list.isConnected) return;
+   list.innerHTML = actors.map(a=>'<li><button type="button" data-do="chooseHandle" data-handle="'+esc(a.handle)+'">'
+    +'<strong>'+esc(a.displayName || a.handle)+'</strong><br><span class="sub">@'+esc(a.handle)+'</span></button></li>').join('');
+   list.hidden = !actors.length;
+  } catch {
+   // A failed lookup still allows the visitor to enter a full handle.
+  }
+ }, 260);
+}
+
+document.addEventListener('vitrine-account', event => {
+ const button = $('#account');
+ signedHandle = event.detail?.handle || '';
+ button.textContent = signedHandle ? '@'+signedHandle : event.detail ? 'Bluesky account' : 'Bluesky sign-in';
+ if (event.detail) button.dataset.signed = 'true';
+ else delete button.dataset.signed;
+ const curator = $('[data-field="curator"]');
+ if (curator && signedHandle && !locals.includes(draft) && draft.curator === 'Independent curator') {
+  draft.curator = '@'+signedHandle;
+  curator.value = draft.curator;
+ }
+});
+document.addEventListener('submit', async event => {
+ if (!event.target.matches('.sign-in')) return;
+ event.preventDefault();
+ const field = $('#handle'), status = $('#authStatus'), button = event.submitter;
+ button.disabled = true;
+ status.textContent = 'Opening Bluesky authorization…';
+ try {
+  await (await auth()).signIn(field.value);
+ } catch (error) {
+  status.textContent = error.message === 'Enter your full handle, such as name.bsky.social.'
+    ? error.message : 'Bluesky authorization could not start. Check your handle and try again.';
+  button.disabled = false;
+ }
+});
+dialog.addEventListener('keydown', event => {
+ if (!event.target.closest('.sign-in') || !['ArrowDown','ArrowUp'].includes(event.key)) return;
+ const options = Array.from(document.querySelectorAll('#suggestions button'));
+ if (!options.length) return;
+ event.preventDefault();
+ const index = options.indexOf(event.target);
+ const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
+ if (next >= 0 && next < options.length) options[next].focus();
+ else $('#handle').focus();
+});
+dialog.addEventListener('close', () => {
+ clearTimeout(searchTimer);
+ pendingSearch?.abort();
+});
+
+const oauthReturn = /^#(?:code|state|error|iss)=/.test(location.hash);
+if (oauthReturn || localStorage.getItem('vitrine.oauthAttempted')) {
+ auth().then(m=>m.restoreAccount()).catch(()=>notify('Bluesky sign-in could not be restored.')).finally(route);
+} else route();
+window.addEventListener('hashchange',route);

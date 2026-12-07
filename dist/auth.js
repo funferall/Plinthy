@@ -1,0 +1,91 @@
+const api = 'https://public.api.bsky.app/xrpc/';
+let clientPromise;
+let session;
+let account;
+
+async function getClient() {
+  if (!clientPromise) {
+    clientPromise = (async () => {
+      const { BrowserOAuthClient } = await import('./vendor/oauth-client.js');
+      const options = {
+        onSessionDeleted(did) {
+          if (session?.sub === did) setAccount();
+        },
+      };
+      if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+        return new BrowserOAuthClient(options);
+      }
+      const response = await fetch('./oauth-client-metadata.json', {cache:'no-cache'});
+      if (!response.ok) throw Error('OAuth client configuration is unavailable.');
+      const clientMetadata = await response.json();
+      return new BrowserOAuthClient({...options,clientMetadata});
+    })().catch(error => {
+      clientPromise = undefined;
+      throw error;
+    });
+  }
+  return clientPromise;
+}
+
+async function publicApi(method, params, signal) {
+  const response = await fetch(api + method + '?' + new URLSearchParams(params), {signal});
+  if (!response.ok) throw Error('Bluesky could not complete the lookup.');
+  return response.json();
+}
+
+function setAccount(nextSession, handle = '') {
+  session = nextSession;
+  account = session ? {did:session.sub,handle} : undefined;
+  document.dispatchEvent(new CustomEvent('vitrine-account', {detail:account}));
+}
+
+export async function getSuggestions(query, signal) {
+  const results = await publicApi('app.bsky.actor.searchActorsTypeahead', {q:query,limit:6}, signal);
+  return results.actors || [];
+}
+
+export function currentAccount() { return account; }
+
+export async function restoreAccount() {
+  const oauthParams = new URLSearchParams(location.hash.slice(1));
+  const isCallback = oauthParams.has('state') && (oauthParams.has('code') || oauthParams.has('error'));
+  if (!isCallback && !localStorage.getItem('vitrine.oauthAttempted')) return;
+  try {
+    const client = await getClient();
+    const result = await client.init();
+    if (!result) return;
+    const {session: nextSession} = result;
+    let handle = '';
+    try {
+      const profile = await publicApi('app.bsky.actor.getProfile',{actor:nextSession.sub},AbortSignal.timeout(5000));
+      if (profile.did === nextSession.sub) handle = profile.handle;
+    } catch {
+      const identity = await client.identityResolver.resolve(nextSession.sub,{signal:AbortSignal.timeout(5000)}).catch(()=>null);
+      handle = identity?.handle || '';
+    }
+    setAccount(nextSession,handle === 'handle.invalid' ? '' : handle);
+  } finally {
+    if (isCallback) {
+      const route = sessionStorage.getItem('vitrine.oauthReturn');
+      sessionStorage.removeItem('vitrine.oauthReturn');
+      if (route?.startsWith('#/')) location.hash=route;
+    }
+  }
+}
+
+export async function signIn(value) {
+  const handle = value.trim().replace(/^@/,'').toLowerCase();
+  if (!/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z][a-z\d-]*$/.test(handle) || handle.length>253) {
+    throw Error('Enter your full handle, such as name.bsky.social.');
+  }
+  const client = await getClient();
+  localStorage.setItem('vitrine.oauthAttempted','1');
+  sessionStorage.setItem('vitrine.oauthReturn',location.hash || '#/');
+  await client.signInRedirect(handle,{scope:'atproto',signal:AbortSignal.timeout(15000)});
+}
+
+export async function signOut() {
+  if (session) await session.signOut();
+  localStorage.removeItem('vitrine.oauthAttempted');
+  setAccount();
+}
