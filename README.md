@@ -26,11 +26,20 @@ Every path re-reads the record from its owner's PDS before indexing it.
 
 Nothing from source posts is stored. If an author deletes a post, the exhibition shows "no longer available" and keeps only the curator's label and commentary.
 
+## Designed share cards
+
+Whoever shares or posts an exhibition can design its card (`dist/cardmaker.js`, in the share dialog under "Link preview card" and at the top of the thread dialog):
+- Layouts: automatic, picture beside the title, full picture, grid of 2–4, quote (with an optional picture), title only.
+- Pictures are picked from the exhibition's Bluesky media. Single pictures can fill the frame (cropped, keeping the top, centre or bottom in view) or be shown whole.
+- A quote comes from the exhibition: the introduction, a stop note, the curator's commentary or an exhibited post. The sharer can select a passage to quote only that part.
+
+The design travels in the link as `?c=<base64url JSON>` (spec in `worker/cards.js`). The page's share tags then point at `/og/e/<key>.png?c=…`, and the server draws the same card for anyone. A spec refers to the exhibition by position only (`[stop, work, image]`, quote source), and a quoted passage must be found in the source text. So a card can't show text or pictures that aren't in the exhibition, and blocked works are skipped. Designs are remembered per exhibition in localStorage. Stop links (`&s=`) keep the automatic card.
+
 ## Posting an exhibition as a Bluesky thread
 
 Any signed-in user sees **Post as a Bluesky thread** on a published edition or built-in example (overview and walk views, and after publishing). The thread goes to the signed-in account and credits the exhibition's curator (an @-mention when the edition records their handle). `dist/thread.js` plans every post first and shows the whole thread for review; nothing is sent until the curator presses the button.
 
-- Post 1 is the title, introduction, curator mention and edition link, with Plinthy's text-only card (`/og/e/<key>.png?plain=1`) as the link-card image.
+- Post 1 is the title, introduction, curator mention and edition link, with the card designed in the thread dialog (automatic by default) as the link-card image; the card's link carries the design.
 - Then one reply per work, in exhibition order, each replying to the previous post (`reply.root` is post 1). The first work of a stop carries the `NN/NN · stop title` heading and stop note; curator titles and commentary follow, trimmed to 300 graphemes.
 - Bluesky posts are **quoted** (`app.bsky.embed.record`), never re-uploaded. If the author has a postgate that turns off quoting, the post is linked instead.
 - Web pages get a link card with their preview image from Bluesky's cardyb proxy, as Bluesky's composer does.

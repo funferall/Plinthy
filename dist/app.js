@@ -4,6 +4,7 @@ import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
 import {editionBlocked,draftBlocked} from './moderation.js';
 import {planThread,postThread,threadUrl} from './thread.js';
+import {mountCardDesigner,encodeSpec} from './cardmaker.js';
 const $=s=>document.querySelector(s);
 let signedHandle = '', signedDid = '';
 const main=$('#content'), dialog=$('#dialog');
@@ -276,7 +277,20 @@ return {id:'edition-'+(hash>>>0).toString(36),origin:str(d.id,80),title:str(d.ti
 function share(t,i,j,walk=false){const u=new URL(location.origin+'/');if(t.editionKey){const [did,rkey]=t.editionKey.split('~');const url=editionPath(did,rkey,i,j);u.search=new URL(url,location.origin).search}
  else if(built.includes(t)){u.searchParams.set('x',t.id);if(i!==undefined)u.searchParams.set('s',String(i+1));if(j!==undefined)u.searchParams.set('w',String(j+1))}
  else if(t===shared)u.hash=walk?walkLink(t,i,j):link(t,i,j);else{const token=encode(serial(t));if(token.length>120000){notify('This edition is too large for a portable link. Split it into smaller tours.');return}u.hash='#/open/'+token+(walk?'/walk':'')+(i!==undefined?'/'+(i+1)+(j!==undefined?'/'+(j+1):''):'')}
- modal(i===undefined?'Share exhibition':'Share this stop','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(u.href)+'"></label><button class="btn fill" data-do="copy">Copy link</button>');$('#shareurl').select()}
+ const designable=i===undefined&&(t.editionKey||built.includes(t));
+ modal(i===undefined?'Share exhibition':'Share this stop','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(u.href)+'"></label><button class="btn fill" data-do="copy">Copy link</button>'
+  +(designable?'<details class="card-design-wrap"><summary>Link preview card</summary><p class="meta">How the link looks when it’s posted on Bluesky and elsewhere.</p><div class="card-design" id="cardDesign"></div></details>':''));
+ if(designable){
+  const key=t.editionKey||'x:'+t.id, base=t.editionKey?'/og/e/'+encodeURIComponent(t.editionKey)+'.png':'/og/x/'+encodeURIComponent(t.id)+'.png';
+  const wrap=$('.card-design-wrap');
+  if(cardFor(key))wrap.open=true;
+  const mount=async()=>{if(wrap.dataset.mounted)return;wrap.dataset.mounted='1';$('#cardDesign').innerHTML='<p class="sub">Loading pictures…</p>';
+   await enrich(t,t.stops,false);if(!dialog.open)return;
+   cardDesigner($('#cardDesign'),t,key,base,(url,c)=>{const v=new URL(u.href);if(c)v.searchParams.set('c',c);$('#shareurl').value=v.href.replace(/%7E/gi,'~').replace(/%3A/gi,':')});};
+  wrap.addEventListener('toggle',()=>{if(wrap.open)mount()});
+  if(wrap.open)mount();
+ }
+ $('#shareurl').select()}
 let editTarget;
 function openEditor(t, i, j, copy) {
  let editable = t;
@@ -322,15 +336,22 @@ let threadJob;
 // the exhibition's curator is credited in the opening post.
 function editionTarget(t,did,rkey){
  const key=did+'~'+rkey;
- return {t,key,url:(location.origin+editionPath(did,rkey)).replace(/%7E/gi,'~'),thumb:'/og/e/'+encodeURIComponent(key)+'.png?plain=1&v=1',curator:{did,name:t.curator}};
+ return {t,key,url:(location.origin+editionPath(did,rkey)).replace(/%7E/gi,'~'),thumb:'/og/e/'+encodeURIComponent(key)+'.png',curator:{did,name:t.curator}};
 }
 function threadTarget(){
  if(current&&$('#content .hero, #content .walk, #content .reader')){
   if(current.editionKey){const [did,rkey]=current.editionKey.split('~');return editionTarget(current,did,rkey)}
-  if(built.includes(current))return {t:current,key:'x:'+current.id,url:location.origin+'/?x='+encodeURIComponent(current.id),thumb:'/og/x/'+encodeURIComponent(current.id)+'.png?plain=1&v=1',curator:{name:current.curator}};
+  if(built.includes(current))return {t:current,key:'x:'+current.id,url:location.origin+'/?x='+encodeURIComponent(current.id),thumb:'/og/x/'+encodeURIComponent(current.id)+'.png',curator:{name:current.curator}};
  }
  const d=publishingTour||draft;
  return d?.published?editionTarget(d,d.published.did,d.published.rkey):undefined;
+}
+// Card designs are remembered per exhibition (editions are immutable, so per-sharer choices live here).
+const cardFor=key=>read('cards',{})[key]||null;
+function rememberCard(key,spec){write('cards',{...read('cards',{}),[key]:spec||undefined})}
+// Mount the card designer; onUrl gets the card image URL and the ?c= value ('' for automatic).
+function cardDesigner(root,t,key,base,onUrl){
+ return mountCardDesigner(root,{t,base,initial:cardFor(key),onChange:(spec,url)=>{rememberCard(key,spec);onUrl(url,spec?encodeSpec(spec):'')}});
 }
 function threadProgress(key,done,total){write('threads',{...read('threads',{}),[key]:{posts:done,total}})}
 async function threadPreview(){
@@ -338,11 +359,12 @@ async function threadPreview(){
  if(!target){notify('Publish the exhibition first.');return}
  const account=(await auth()).currentAccount();
  if(!account?.handle){openAccount();const info=$('#authStatus');if(info)info.textContent='Sign in to post this exhibition as a thread.';return}
+ const cardKey=target.key;
  target.key=account.did+'|'+target.key;
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
  try{
   await enrich(target.t,target.t.stops,locals.includes(target.t));
-  const plan=await planThread(target.t,target,account);
+  const plan=await planThread(target.t,{...target,thumb:target.thumb+'?v=1'},account);
   const done=[...(read('threads',{})[target.key]?.posts||[])];
   threadJob={plan,key:target.key,done};
   if(!dialog.open)return;
@@ -352,10 +374,16 @@ async function threadPreview(){
   }
   const n=plan.posts.length;
   modal('Post as a Bluesky thread','<p class="sub">'+n+' posts from @'+esc(account.handle)+', each replying to the one before. Bluesky posts are quoted, so they stay their authors’ and disappear from the thread if deleted.'+(plan.posts.some(p=>p.embed?.kind==='image')?' Images from other websites are uploaded with your post, with their source linked.':'')+' Nothing is posted until you press the button.</p>'
+   +'<details class="card-design-wrap" open><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>'
    +'<ol class="thread-plan">'+plan.posts.map((p,i)=>'<li'+(i<done.length?' class="posted"':'')+'><p>'+esc(p.text)+'</p><span class="meta">'+esc(p.label)+(i<done.length?' · posted':'')+'</span></li>').join('')+'</ol>'
    +(plan.tooLong?'<p class="error">A thread can have up to 150 posts; this one would have '+n+'. Split the exhibition into smaller editions.</p>'
     :'<div class="actions"><button class="btn fill" data-do="threadPost">'+(done.length?'Continue posting ('+done.length+' of '+n+' done)':'Post '+n+' posts to Bluesky')+'</button></div>')
    +'<p class="error" id="threadStatus" role="status"></p>');
+  // The first post's card is the one designed here; its link carries the design too.
+  cardDesigner($('#cardDesign'),target.t,cardKey,target.thumb,(url,c)=>{
+   const card=plan.posts[0].embed;card.thumb=url;
+   const link=new URL(target.url);if(c)link.searchParams.set('c',c);else link.searchParams.delete('c');card.uri=link.href.replace(/%7E/gi,'~').replace(/%3A/gi,':');
+  });
  }catch(error){const el=$('#threadStatus');if(el)el.textContent=error.message||'The thread could not be prepared.'}
 }
 async function postCurrentThread(){

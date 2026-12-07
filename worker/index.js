@@ -1,6 +1,7 @@
 import {COLLECTIONS, DID, RKEY, SUBJECT, UA, findEdition} from './atproto.js';
 import {refresh, syncJetstream, reconcile, backlinks, getState} from './indexer.js';
 import {renderCard, leadImage} from './og.js';
+import {parseSpec, resolveSpec} from './cards.js';
 import {blocks, publicBlocklist, editionBlocked, admin} from './moderation.js';
 
 const DAILY = '17 4 * * *';
@@ -67,8 +68,11 @@ async function page(request, env, ctx, url) {
   const share = new URL('/', site);
   share.searchParams.set(key ? 'e' : 'x', key || example);
   if (stopIndex !== undefined) share.searchParams.set('s', String(stopIndex + 1));
+  // A designed card (?c=) is carried into the share tags of the whole-exhibition link.
+  const design = stopIndex === undefined && parseSpec(url.searchParams.get('c')) ? url.searchParams.get('c') : '';
+  if (design) share.searchParams.set('c', design);
   const cardPath = key ? `/og/e/${encodeURIComponent(key)}.png` : `/og/x/${example}.png`;
-  const image = `${site}${cardPath}?${new URLSearchParams({...(stopIndex !== undefined ? {s:String(stopIndex + 1)} : {}), v:CARD_VERSION})}`;
+  const image = `${site}${cardPath}?${new URLSearchParams({...(stopIndex !== undefined ? {s:String(stopIndex + 1)} : {}), ...(design ? {c:design} : {}), v:CARD_VERSION})}`;
   const title = info.stop ? `${info.title} — ${info.edition.title}` : info.title;
   const out = new HTMLRewriter()
     .on('title', {element(el) { el.setInnerContent(title + ' · Plinthy'); }})
@@ -91,9 +95,18 @@ async function card(request, env, ctx, url) {
   const cacheKey = new Request(url.href);
   const hit = await caches.default.match(cacheKey);
   if (hit) return hit;
-  // ?plain=1 leaves out the artwork: used as the thumbnail when a curator posts the exhibition to
-  // Bluesky, so no one else's image is uploaded into the curator's repo.
-  const plain = url.searchParams.has('plain');
+  // ?c= is a designed card (worker/cards.js); ?plain=1 is the text-only card.
+  const spec = url.searchParams.has('plain') ? {layout:'text', images:[]} : parseSpec(url.searchParams.get('c'));
+  const plain = spec?.layout === 'text';
+  // The designed card for a whole exhibition, or the automatic one.
+  const render = async (found, stopIndex) => {
+    const info = describe(found, stopIndex);
+    if (spec && stopIndex === undefined && !plain) {
+      const {images, quote} = await resolveSpec(found.value.edition, spec, await blocks(env));
+      return renderCard(env, ctx, url.origin, {...info, layout:spec.layout, images, fit:spec.fit, focus:spec.focus, quote});
+    }
+    return renderCard(env, ctx, url.origin, {...info, image: plain ? '' : await leadImage(found.value.edition, stopIndex, await blocks(env))});
+  };
   let res;
   if (url.pathname === '/og/site.png') {
     res = await renderCard(env, ctx, url.origin, {title:'Exhibitions on the open social web', label:'Curated tours from Bluesky and ATProto', footer:'Walk tours of posts, art and experiments · plinthy.funferall.party'});
@@ -101,17 +114,13 @@ async function card(request, env, ctx, url) {
     // Bundled example tours (dist/examples/*.json) are full exhibition records too.
     const found = await exampleRecord(env, url.origin, url.pathname.slice(6, -4));
     if (!found) return new Response('Not found', {status:404});
-    const stopIndex = stopParam(url, found.value.edition);
-    res = await renderCard(env, ctx, url.origin, {...describe(found, stopIndex), image: plain ? '' : await leadImage(found.value.edition, stopIndex, await blocks(env))});
+    res = await render(found, stopParam(url, found.value.edition));
   } else {
     const match = /^\/og\/e\/([^/]+)\.png$/.exec(url.pathname);
     const key = match && decodeURIComponent(match[1]);
     const found = key && await cachedEdition(url.origin, key, ctx);
     if (!found) return new Response('Not found', {status:404});
-    const stopIndex = stopParam(url, found.value.edition);
-    const info = describe(found, stopIndex);
-    const image = plain ? '' : await leadImage(found.value.edition, stopIndex, await blocks(env));
-    res = await renderCard(env, ctx, url.origin, {...info, image});
+    res = await render(found, stopParam(url, found.value.edition));
   }
   const headers = new Headers(res.headers);
   headers.set('content-type', 'image/png');
