@@ -63,8 +63,24 @@ footer {background:var(--surface);padding-block:30px}
 [data-studio=lighttable] .chain-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px}
 [data-studio=lighttable] .chain-stop {padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 [data-studio=lighttable] .chain-next {grid-column:1/-1;background:transparent;border-style:dashed}
-[data-studio=lighttable] :is(.chain-stop:before,.chain-link:before,.chain-dot),[data-studio=intake] :is(.chain-stop:before,.chain-link:before,.chain-dot) {display:none}
-[data-studio=lighttable] .chain-link,[data-studio=intake] .chain-link {padding-left:0}
+/* Pseudo-elements can't go inside :is(), so these are listed one by one. */
+[data-studio=lighttable] .chain-stop:before,[data-studio=intake] .chain-stop:before,[data-studio=intake] .chain-link:before,[data-studio=intake] .chain-dot {display:none}
+/* Light table: each card draws its own small tree, from under the stop number down to its works
+   (solid) and to the blank link field (dashed). The trunk is at x=7, branches end at the dot. */
+[data-studio=lighttable] .chain-links {padding-top:8px}
+[data-studio=lighttable] .chain-link {padding-left:28px;margin-top:0}
+[data-studio=lighttable] .chain-link+.chain-link {margin-top:6px}
+[data-studio=lighttable] .chain-link:before {content:'';position:absolute;left:7px;top:-8px;bottom:0;width:0;height:auto;background:none;border-left:1.5px solid var(--muted)}
+[data-studio=lighttable] .chain-link+.chain-link:before {top:-6px}
+[data-studio=lighttable] .chain-link:last-child:before {bottom:calc(50% - 1px)}
+[data-studio=lighttable] .chain-link:after {content:'';position:absolute;left:7px;top:calc(50% - 1px);width:12px;border-top:1.5px solid var(--muted)}
+[data-studio=lighttable] .chain-dot {display:block;left:17px;top:calc(50% - 4px);width:8px;height:8px;border:1.5px solid var(--muted);background:var(--surface)}
+[data-studio=lighttable] .chain-blank:before {border-left-style:dashed}
+[data-studio=lighttable] .chain-blank:after {border-top-style:dashed}
+[data-studio=lighttable] .chain-blank .chain-dot {border-style:dashed}
+[data-studio=lighttable] .chain-head .chain-marker {width:16px;text-align:center}
+[data-studio=lighttable] .chain-next .chain-head .chain-marker {border:0}
+[data-studio=intake] .chain-link {padding-left:0}
 [data-studio=lighttable] .chain-marker,[data-studio=intake] .chain-marker {position:static;background:none;color:var(--rust);width:auto;height:auto;border:0}
 [data-studio=lighttable] .chain-num {display:none}
 [data-studio=lighttable] .chain-work {padding:4px 0;background:none;border:0;border-top:1px solid var(--line);border-radius:0}
