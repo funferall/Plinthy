@@ -33,6 +33,10 @@ Exhibitions published under the old names (`site.chatgpt.funferall.plinthy.exhib
 
 Tours are built in **Stops and links** as a chain: each stop has a numbered marker and a title, and its works branch off a line that runs down to the next stop. Only the next step is offered: one blank link field under each stop, and one dashed "next stop" under the last. A link is added when the curator presses Enter, pastes or leaves the field; it is looked up straight away (enrich), and focus moves to the next blank field. Pasting several links (separated by spaces or line breaks) into a stop adds them all to that stop; into the next-stop field it makes one stop per link. Removing a stop's last work removes the stop. Notes, labels, layout and order are edited in the **Stop details** panel.
 
+**From a Bluesky thread** (`dist/selfthread.js`) starts a tour from a thread's first post. It reads the thread from the public AppView (`getPostThread`, continuing where the depth limit cuts a branch off) and keeps the opening post plus its author's own replies whose whole reply chain is that author's. Posts are ordered as the thread reads: depth first, earlier replies first, so a normal self-thread is in posting order. Each post starts as its own stop; "Posts per stop" takes sizes like `3, 2, 1` (the last size repeats), and the list lets the curator split or join stops between any two posts. The tour is created as a new draft (reusing an empty one), with stop titles from each stop's first post. Up to 300 posts are read.
+
+Tours in Curator studio are marked **Draft**, **Published**, or **Published · unpublished changes** (compared with the content saved when it was last published, `publishedFingerprint`).
+
 ## Exhibition cards
 
 Whoever shares or posts an exhibition can design its card (`dist/cardmaker.js`). It appears in the share dialog under "Card image", with a download button, and at the top of the thread dialog.

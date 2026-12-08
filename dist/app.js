@@ -8,6 +8,7 @@ import {editionBlocked} from './moderation.js';
 import {planThread,postThread,threadUrl} from './thread.js';
 import {mountCardDesigner} from './cardmaker.js';
 import {renderCard} from './card.js';
+import {selfThread,parseSizes,breaksFromSizes,sizesFromBreaks} from './selfthread.js';
 const $=s=>document.querySelector(s);
 let signedHandle = '', signedDid = '';
 const main=$('#content'), dialog=$('#dialog');
@@ -268,7 +269,7 @@ function itemFields(item, stopIndex, itemIndex) {
 }
 function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Notes, labels and layout for each stop appear here.</p>';draftActions();chain()}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
- main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><div class="actions">'+(locals.includes(t)?'<button class="btn danger" data-do="deleteDraft">Delete tour</button>':'')+'<button class="btn" data-do="new">New tour</button></div></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose"></select></label>':'')+'<div class="tour-status" id="tourStatus" role="status"></div>'+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="intakeBox"></div><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();studioChoices();refreshStatus();checkPublished();
+ main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><div class="actions">'+(locals.includes(t)?'<button class="btn danger" data-do="deleteDraft">Delete tour</button>':'')+'<button class="btn" data-do="fromThread">From a Bluesky thread</button><button class="btn" data-do="new">New tour</button></div></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose"></select></label>':'')+'<div class="tour-status" id="tourStatus" role="status"></div>'+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="intakeBox"></div><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();studioChoices();refreshStatus();checkPublished();
 }
 const exampleStops=[['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k'],['at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u']];
 async function enrich(t,stops,isLocal){for(const s of stops){await Promise.all(s.items.map(async a=>{if(a.input)Object.assign(a,await resolveItem(a.input))}));if(s.autoTitle){s.title=s.items[0].title||s.title;delete s.autoTitle}if(isLocal)write('tours',locals);if(t===current&&!dialog.open){if($('.reader'))reader(t,stopNo,recordNo);else if($('.hero'))home(t)}if($('#sequence')&&draft===t&&!$('#sequence details[open]'))sequence()}}
@@ -370,6 +371,84 @@ function chainRemove(i,j){
  if(!s.items.length){const k=stopKey(draft,i);saved=saved.filter(m=>m.t!==draft.id||m.s!==k);write('saved',saved);draft.stops.splice(i,1);count();notify('Stop '+pad(i+1)+' removed')}
  else if(s.lead>=s.items.length)s.lead=0;
  persist(draft);sequence();chain(draft.stops[i]?'link-'+i:'new');
+}
+// ---- Start a tour from a Bluesky thread: the opening post and its author's own replies ----
+let threadData=null;
+const firstLine=(s,n)=>{const line=String(s||'').split('\n').map(v=>v.trim()).find(Boolean)||'';const c=Array.from(line);return c.length>n?c.slice(0,n-1).join('').trimEnd()+'…':line};
+function threadIntake(){
+ threadData=null;
+ modal('Start from a Bluesky thread','<form class="thread-intake"><p class="sub">Paste the first post of a thread. Plinthy collects its author’s own replies under it, in thread order, and makes one stop per post. You can group posts into stops before creating the tour.</p>'
+  +'<label class="field">Link to the first post<input id="threadLink" required autocomplete="off" spellcheck="false" placeholder="https://bsky.app/profile/name.bsky.social/post/…"></label>'
+  +'<div class="actions"><button class="btn fill" type="submit">Find the thread</button></div><p class="error" id="threadIntakeStatus" role="status"></p></form><div id="threadPick"></div>');
+ $('#threadLink').focus();
+}
+async function findThread(form){
+ const status=$('#threadIntakeStatus'),button=form.querySelector('button[type="submit"]');
+ button.disabled=true;status.textContent='Reading the thread…';$('#threadPick').innerHTML='';
+ try{
+
+  const found=await selfThread($('#threadLink').value,AbortSignal.timeout(30000));
+  if(!dialog.open)return;
+  threadData={...found,includeRoot:true,breaks:[]};
+  status.textContent='';
+  threadPick();
+ }catch(error){status.textContent=error.name==='TimeoutError'?'Bluesky took too long to answer. Try again.':error.message}
+ finally{button.disabled=false}
+}
+const threadPosts=()=>threadData.includeRoot?threadData.posts:threadData.posts.slice(1);
+function threadSizes(value){
+
+ const field=$('#threadSizes'),err=$('#threadSizesError');
+ try{threadData.breaks=breaksFromSizes(threadPosts().length,parseSizes(value));field?.removeAttribute('aria-invalid');if(err)err.textContent=''}
+ catch(e){field?.setAttribute('aria-invalid','true');if(err)err.textContent=e.message;return}
+ threadGroups();
+}
+async function threadPick(){
+ const d=threadData,name=d.author.displayName?d.author.displayName+' (@'+d.author.handle+')':'@'+d.author.handle,replies=d.posts.length-1;
+ $('#threadPick').innerHTML='<div class="thread-pick"><p class="sub">Found the opening post by '+esc(name)+' and '+replies+(replies===1?' reply':' replies')+' by them.'+(d.truncated?' The thread is very long, so only the first '+d.posts.length+' posts are included.':'')+'</p>'
+  +(replies?'':'<p class="sub">There are no replies by the same account, so the tour will have one stop.</p>')
+  +'<label class="directory-choice"><input type="checkbox" id="threadRoot" checked> Include the opening post as the first work</label>'
+  +'<label class="field">Posts per stop<input id="threadSizes" value="1" autocomplete="off" aria-describedby="threadSizesHint threadSizesError"></label>'
+  +'<p class="meta" id="threadSizesHint">One number for every stop (1 = one post per stop), or a list such as 3, 2, 1. The last number repeats for the rest. You can also split or join stops in the list below.</p><p class="error" id="threadSizesError" role="status"></p>'
+  +'<div id="threadGroups"></div></div>';
+ await threadSizes('1');
+}
+function threadGroups(){
+ const list=threadPosts(),breaks=threadData.breaks,box=$('#threadGroups');
+ if(!box)return;
+ let stop=0;
+ const sizes=[];breaks.forEach(b=>{if(b)sizes.push(0);sizes[sizes.length-1]++});
+ const tooMany=sizes.length>MAX_STOPS,tooBig=sizes.some(n=>n>MAX_WORKS);
+ box.innerHTML='<ol class="thread-groups">'+list.map((p,i)=>{
+  const head=breaks[i]?'<li class="thread-stop"><span class="label">Stop '+pad(++stop)+'</span><span class="meta">'+sizes[stop-1]+(sizes[stop-1]===1?' post':' posts')+'</span>'
+    +(i?'<button type="button" class="textlink" data-do="threadBreak" data-i="'+i+'">Join with the stop above</button>':'')+'</li>':'';
+  const split=!breaks[i]?'<li class="thread-split"><button type="button" class="textlink" data-do="threadBreak" data-i="'+i+'">Start a new stop here</button></li>':'';
+  return head+split+'<li class="thread-post"><p>'+esc(firstLine(p.text,160)||'(no text)')+'</p><span class="meta">'+esc([date(p.createdAt.slice(0,10)),p.media].filter(Boolean).join(' · '))+'</span></li>';
+ }).join('')+'</ol>'
+  +(tooMany?'<p class="error">That makes '+sizes.length+' stops; a tour holds up to '+MAX_STOPS+'. Put more posts in each stop.</p>':'')
+  +(tooBig?'<p class="error">A stop holds up to '+MAX_WORKS+' posts.</p>':'')
+  +'<div class="actions"><button class="btn fill" data-do="threadCreate"'+(tooMany||tooBig||!list.length?' disabled':'')+'>Create tour with '+sizes.length+(sizes.length===1?' stop':' stops')+'</button></div>';
+}
+function threadBreak(i){
+
+ threadData.breaks[i]=!threadData.breaks[i];
+ $('#threadSizes').value=sizesFromBreaks(threadData.breaks).join(', ');
+ $('#threadSizesError').textContent='';$('#threadSizes').removeAttribute('aria-invalid');
+ threadGroups();
+}
+function threadCreate(){
+ const d=threadData,list=threadPosts(),groups=[];
+ list.forEach((p,i)=>{if(d.breaks[i]||!groups.length)groups.push([]);groups.at(-1).push(p)});
+ // Reuse an empty, untouched draft instead of leaving it behind.
+ const t=draft&&locals.includes(draft)&&!draft.stops.length&&!draft.published?draft:blank();
+ const by='@'+d.author.handle;
+ t.title=firstLine(d.posts[0].text,100)||'Thread by '+by;
+ t.stops=groups.map(g=>({id:crypto.randomUUID(),title:firstLine(g[0].text,80)||'Post by '+by,note:'',layout:'sequence',lead:0,items:g.map(p=>({...fallbackItem(p.uri),input:p.uri}))}));
+ persist(t);draft=t;dialog.close();
+ if(location.hash!=='#/studio')location.hash='#/studio';else studio();
+ notify('Tour created with '+t.stops.length+(t.stops.length===1?' stop':' stops'));
+ const stops=t.stops;stops.forEach(s=>s.items.forEach(a=>lookingUp.add(a)));
+ enrich(t,stops,true).finally(()=>{stops.forEach(s=>s.items.forEach(a=>lookingUp.delete(a)));if(draft===t&&$('#chain'))chain()});
 }
 function addExampleStops(){
  const added=exampleStops.slice(0,MAX_STOPS-draft.stops.length).map(group=>({id:crypto.randomUUID(),title:'',autoTitle:true,note:'',items:group.map(input=>({...fallbackItem(input),input}))}));
@@ -868,6 +947,9 @@ document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDef
  case 'copy':$('#shareurl').select();navigator.clipboard?.writeText($('#shareurl').value).then(()=>notify('Link copied')).catch(()=>notify('Select the link and copy it.'));break;
  case 'editTour':case 'copyTour':openEditor(current,i,+b.dataset.j,act==='copyTour');break;
  case 'new':persist(blank());studio();$('[data-field="title"]').select();break;
+ case 'fromThread':threadIntake();break;
+ case 'threadBreak':threadBreak(i);break;
+ case 'threadCreate':threadCreate();break;
  case 'deleteDraft':modal('Delete this tour?','<p class="sub">“'+esc(draft.title||'Untitled exhibition')+'” and its saved stops will be removed from this browser.'
    +(draft.published?' Its published edition stays online; delete that from <a class="textlink" href="#/mine" data-do="close">My exhibits</a>.':'')+'</p>'
    +'<div class="actions"><button class="btn danger" data-do="deleteDraftConfirm">Delete tour</button><button class="btn" data-do="close">Keep it</button></div>');break;
@@ -980,6 +1062,17 @@ document.addEventListener('plinthy-account', event => {
   draft.curator = '@'+signedHandle;
   curator.value = draft.curator;
  }
+});
+document.addEventListener('submit', event => {
+ if (!event.target.matches('.thread-intake')) return;
+ event.preventDefault();
+ findThread(event.target);
+});
+document.addEventListener('input', event => { if (event.target.id === 'threadSizes' && threadData) threadSizes(event.target.value); });
+document.addEventListener('change', event => {
+ if (event.target.id !== 'threadRoot' || !threadData) return;
+ threadData.includeRoot = event.target.checked;
+ threadSizes($('#threadSizes').value);
 });
 document.addEventListener('submit', async event => {
  if (!event.target.matches('.sign-in')) return;
