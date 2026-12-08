@@ -89,3 +89,9 @@ footer {background:var(--surface);padding-block:30px}
 }
 @media(max-width:400px){header .bar {column-gap:3px}header .account{max-width:91px}header .brand{font-size:26px}}
 .card .sub,.sampletext,.catalog-card,.strip .byline {overflow-wrap:anywhere}
+
+.sign-in #suggestions button {display:flex;align-items:center;gap:12px;padding:9px 12px}
+.suggestion-photo {position:relative;display:grid;place-items:center;flex:0 0 40px;height:40px;overflow:hidden;border-radius:50%;background:var(--accent-wash);color:var(--rust);font:22px/1 var(--display);text-transform:uppercase}
+.suggestion-photo img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.suggestion-name {display:grid;min-width:0;text-align:left;line-height:1.35}
+.suggestion-name strong,.suggestion-name .sub {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

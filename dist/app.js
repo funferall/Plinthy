@@ -756,6 +756,17 @@ function openAccount() {
  $('#handle').focus();
 }
 
+function accountSuggestion(actor) {
+ const name=actor.displayName?.trim() || actor.handle;
+ const initial=Array.from(name)[0] || '@';
+ const photo=typeof actor.avatar==='string' && /^https:\/\//i.test(actor.avatar)
+   ? '<img src="'+esc(actor.avatar)+'" alt="" width="40" height="40" referrerpolicy="no-referrer">' : '';
+ return '<li><button type="button" data-do="chooseHandle" data-handle="'+esc(actor.handle)+'">'
+   +'<span class="suggestion-photo" aria-hidden="true">'+esc(initial)+photo+'</span>'
+   +'<span class="suggestion-name"><strong>'+esc(name)+'</strong><span class="sub">@'+esc(actor.handle)+'</span></span>'
+   +'</button></li>';
+}
+
 function scheduleSuggestions(field) {
  clearTimeout(searchTimer);
  pendingSearch?.abort();
@@ -770,8 +781,8 @@ function scheduleSuggestions(field) {
   try {
    const actors = await (await auth()).getSuggestions(query,controller.signal);
    if (controller.signal.aborted || !dialog.open || !list.isConnected) return;
-   list.innerHTML = actors.map(a=>'<li><button type="button" data-do="chooseHandle" data-handle="'+esc(a.handle)+'">'
-    +'<strong>'+esc(a.displayName || a.handle)+'</strong><br><span class="sub">@'+esc(a.handle)+'</span></button></li>').join('');
+   list.innerHTML = actors.map(accountSuggestion).join('');
+   for(const img of list.querySelectorAll('img'))img.addEventListener('error',()=>img.remove(),{once:true});
    list.hidden = !actors.length;
   } catch {
    // A failed lookup still allows the visitor to enter a full handle.
@@ -809,7 +820,7 @@ document.addEventListener('submit', async event => {
 });
 dialog.addEventListener('keydown', event => {
  if (!event.target.closest('.sign-in') || !['ArrowDown','ArrowUp'].includes(event.key)) return;
- const options = Array.from(document.querySelectorAll('#suggestions button'));
+ const options = Array.from(document.querySelectorAll('#suggestions:not([hidden]) button'));
  if (!options.length) return;
  event.preventDefault();
  const index = options.indexOf(event.target);
