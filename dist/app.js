@@ -1,5 +1,5 @@
 import {observeWalk,resetWalk,playMedia} from './walk.js';
-import {getEditionByLink,editionPath,COLLECTION} from './editions.js';
+import {getEdition,getEditionByLink,editionPath,COLLECTION} from './editions.js';
 import {relatedEditions,directoryPage,listedIn,myEditions} from './discovery.js';
 import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
@@ -60,9 +60,9 @@ return '<article class="card"><a href="'+link(t,i)+'"><div class="thumb">'+(art?
 function layoutSwitch(){return '<div class="switch" aria-label="Stop layout">'+['grid','list'].map(k=>'<button class="'+(k===layout?'on':'')+'" data-do="layout" data-layout="'+k+'" aria-label="'+(k==='grid'?'Gallery':'List')+' view" aria-pressed="'+(k===layout)+'">'+icon(k)+(k==='grid'?'Gallery':'List')+'</button>').join('')+'</div>'}
 function home(t){
  const other=built.find(v=>v!==t),leadStop=!t.publicCover&&t.stops.find(s=>stopCover(s)),picture=leadStop&&stopCover(leadStop),lead=picture&&leadStop.items[picture.work];
- main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(picture?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
+ main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(picture?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':t.editionKey?'Published exhibition':locals.includes(t)?'Your tour · '+tourStatus(t).label:'Shared draft')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
 }
-function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><section class="directory-section"><h2>Open Directory</h2><div class="directory-list" id="directory"></div><button class="btn" id="moreEditions" hidden>Show more exhibitions</button><p class="sub" id="directoryStatus" role="status"></p></section><h2>Examples and local tours</h2><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
+function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><section class="directory-section"><h2>Open Directory</h2><div class="directory-list" id="directory"></div><button class="btn" id="moreEditions" hidden>Show more exhibitions</button><p class="sub" id="directoryStatus" role="status"></p></section><h2>Examples and your tours</h2><p class="sub">Your tours are kept in this browser. Drafts stay here until you publish them.</p><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+(built.includes(t)?'<span class="tour-badge" data-kind="example">Example</span>':statusBadge(t))+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
 async function loadDirectory(){
  const list=$('#directory'),more=$('#moreEditions'),status=$('#directoryStatus');let next=null;
  async function load(){
@@ -256,7 +256,7 @@ function reader(t,i,j){
  main.innerHTML='<section class="wrap reader"><div class="row reader-head"><a class="textlink" href="'+link(t)+'">'+esc(tourTitle(t))+'</a><div class="actions"><button class="btn" data-do="index" aria-label="Tour index">'+icon('list')+'Tour index</button><a class="textlink" href="'+esc(walkLink(t,i,recordNo))+'">Walk the tour</a><button class="btn" data-do="shareStop" aria-label="Share stop">'+icon('share')+'Share stop</button>'+bookmark(t,i)+'</div></div><div class="reader-title"><div class="label">Stop '+pad(i+1)+' / '+pad(t.stops.length)+'</div><h1>'+esc(s.title)+'</h1><p class="sub">'+esc(s.note)+'</p></div><div class="works"><div>'+(comp&&multi?'<div class="compare">'+collection.map(v=>'<figure>'+artButton(v)+'<figcaption>'+esc(v.alt)+'</figcaption></figure>').join('')+'</div>':renderVisual(a)?renderVisual(a):'<div class="quote">'+esc(a.text||a.title||s.title)+'</div>')+(s.items.length>1?'<div class="rail" aria-label="Records in this stop">'+s.items.map((v,k)=>'<a class="mini" aria-current="'+(k===recordNo)+'" aria-label="Record '+(k+1)+' by '+esc(v.displayTitle||v.author)+'" href="'+link(t,i,k)+'">'+(pic(v.image)||pad(k+1))+'</a>').join('')+'</div>':'')+(multi?'<button class="btn" data-do="compare" aria-pressed="'+comp+'">'+icon('compare')+(comp?'View one work':'Compare images')+'</button>':'')+'</div><aside class="details"><div class="meta muted">Record '+pad(recordNo+1)+' / '+pad(s.items.length)+'</div>'+readerSource(a,p)+'<div class="links">'+sourceLinks(a)+'</div>'+(others.length?'<div class="meta">Also exhibited in</div>'+others.map(v=>'<a class="textlink" href="'+link(v.y,v.n)+'">'+esc(v.y.title)+'</a>').join('<br>'):'')+(a.commentary?'<section class="commentary"><h3>Curator commentary</h3><p>'+esc(a.commentary)+'</p></section>':'')+'<div class="actions">'+editButton(t,i,recordNo)+'</div></aside></div><div class="reader-foot row"><a class="btn" href="'+link(t,i?i-1:undefined)+'">'+(i?'Previous stop':'Tour overview')+'</a><span>'+pad(i+1)+' / '+pad(t.stops.length)+'</span><a class="btn fill" href="'+link(t,i+1<t.stops.length?i+1:undefined)+'">'+(i+1<t.stops.length?'Next stop':'Finish tour')+'</a></div></section>';
 }
 function blank(){return {id:'local-'+crypto.randomUUID(),title:'Untitled exhibition',curator:signedHandle ? '@'+signedHandle : 'Independent curator',description:'',date:new Date().toISOString().slice(0,10),stops:[]}}
-function persist(t){const k=locals.findIndex(x=>x.id===t.id);if(k<0)locals.push(t);else locals[k]=t;write('tours',locals);write('currentDraft',t.id)}
+function persist(t){const k=locals.findIndex(x=>x.id===t.id);if(k<0)locals.push(t);else locals[k]=t;write('tours',locals);write('currentDraft',t.id);if(t===draft)refreshStatus()}
 function itemFields(item, stopIndex, itemIndex) {
  const attrs = ' data-i="'+stopIndex+'" data-j="'+itemIndex+'"';
  const name = item.title || item.author || 'Source';
@@ -266,9 +266,9 @@ function itemFields(item, stopIndex, itemIndex) {
   + '<label class="field">Curator commentary<textarea data-entry="commentary"'+attrs+' rows="4" maxlength="1600">'+esc(item.commentary)+'</textarea></label>'
   + '<div class="links">'+sourceLinks(item)+'</div>'+itemControls(stopIndex,itemIndex)+'</details>';
 }
-function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Notes, labels and layout for each stop appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button>'+(t.published?'<button class="btn" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div><p class="sub">Draft saved on this device.</p>':'';chain()}
+function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Notes, labels and layout for each stop appear here.</p>';draftActions();chain()}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
- main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><div class="actions">'+(locals.includes(t)?'<button class="btn danger" data-do="deleteDraft">Delete tour</button>':'')+'<button class="btn" data-do="new">New tour</button></div></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="intakeBox"></div><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
+ main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><div class="actions">'+(locals.includes(t)?'<button class="btn danger" data-do="deleteDraft">Delete tour</button>':'')+'<button class="btn" data-do="new">New tour</button></div></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose"></select></label>':'')+'<div class="tour-status" id="tourStatus" role="status"></div>'+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="intakeBox"></div><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();studioChoices();refreshStatus();checkPublished();
 }
 const exampleStops=[['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k'],['at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u']];
 async function enrich(t,stops,isLocal){for(const s of stops){await Promise.all(s.items.map(async a=>{if(a.input)Object.assign(a,await resolveItem(a.input))}));if(s.autoTitle){s.title=s.items[0].title||s.title;delete s.autoTitle}if(isLocal)write('tours',locals);if(t===current&&!dialog.open){if($('.reader'))reader(t,stopNo,recordNo);else if($('.hero'))home(t)}if($('#sequence')&&draft===t&&!$('#sequence details[open]'))sequence()}}
@@ -384,6 +384,55 @@ function serial(t) {
     sourceRef:canonicalSource(a)||undefined,
     commentary:a.commentary||undefined,displayTitle:a.displayTitle||undefined,originalUrl:a.originalUrl||undefined
   }))}))};
+}
+// ---- Draft or published: what a tour in this browser is ----
+// A draft's content when it was last published, so later edits show as unpublished changes.
+function fingerprint(t){const {id,...content}=serial(t);content.title=content.title.trim();return JSON.stringify(content)}
+function tourStatus(t){
+ if(!t.published)return {kind:'draft',label:'Draft',detail:'Only on this device. Not published yet.'};
+ if(t.publishedFingerprint&&t.publishedFingerprint!==fingerprint(t))
+  return {kind:'changed',label:'Published · unpublished changes',detail:'Your edits since publishing are only on this device. Publish again to make a new edition; the earlier edition keeps its link.'};
+ return {kind:'published',label:'Published',detail:t.publishedFingerprint?'The published edition matches this draft.':'Edits made here stay on this device until you publish again.'};
+}
+const statusBadge=t=>{const s=tourStatus(t);return '<span class="tour-badge" data-kind="'+s.kind+'">'+esc(s.label)+'</span>'};
+function statusPanel(t){
+ const s=tourStatus(t);
+ return '<span class="tour-badge" data-kind="'+s.kind+'">'+esc(s.label)+'</span> <span class="sub">'+esc(s.detail)+'</span> '
+  +(t.published?'<a class="textlink" href="'+esc(editionPath(t.published.did,t.published.rkey))+'">Open published edition</a>':'');
+}
+function refreshStatus(){
+ const t=draft,panel=$('#tourStatus');
+ if(!panel||!t)return;
+ const kind=tourStatus(t).kind;
+ if(panel.dataset.kind!==kind||panel.dataset.for!==t.id){panel.dataset.kind=kind;panel.dataset.for=t.id;panel.innerHTML=statusPanel(t);studioChoices();draftActions()}
+}
+function draftActions(){
+ const t=draft,box=$('#draftActions');
+ if(!box||!t)return;
+ box.innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">'+(t.published?'Publish new edition':'Publish edition')+'</button>'+(t.published?'<button class="btn" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div><p class="sub">'+(t.published?'Changes are saved on this device. Publishing again makes a new edition with its own link.':'Draft saved on this device. Nobody else can see it until you publish or share it.')+'</p>':'';
+}
+function studioChoices(){
+ const select=$('#choose');
+ if(!select)return;
+ const group=(label,list)=>list.length?'<optgroup label="'+label+'">'+list.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===draft.id?'selected':'')+'>'+esc(v.title||'Untitled exhibition')+(tourStatus(v).kind==='changed'?' · unpublished changes':'')+'</option>').join('')+'</optgroup>':'';
+ select.innerHTML=group('Drafts',locals.filter(v=>!v.published))+group('Published',locals.filter(v=>v.published));
+}
+// A draft whose published edition has been deleted (here or elsewhere) is a plain draft again.
+// Only a definite "record not found" counts; a failed lookup changes nothing.
+const checkedEditions=new Set();
+function checkPublished(){
+ for(const t of locals){
+  if(!t.published)continue;
+  const {did,rkey}=t.published,key=did+'~'+rkey;
+  if(checkedEditions.has(key))continue;
+  checkedEditions.add(key);
+  getEdition(key).catch(error=>{
+   if(!error?.gone)return;
+   checkedEditions.delete(key);
+   for(const v of locals)if(v.published?.did===did&&v.published?.rkey===rkey){delete v.published;delete v.publishedFingerprint}
+   write('tours',locals);refreshStatus();studioChoices();
+  });
+ }
 }
 function restoreItem(data) {
  let item;
@@ -584,6 +633,7 @@ async function publishCurrent() {
     const record=JSON.parse(JSON.stringify(edition));
     const published=await (await auth()).publishEdition(record,$('#directoryListed').checked);
     t.published=published;
+    t.publishedFingerprint=fingerprint(t);
     persist(t);
     const url=new URL(editionPath(published.did,published.rkey),location.origin).href;
     modal('Edition published','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(url)+'"></label>'
@@ -693,7 +743,7 @@ async function mineDelete(b){
   saved=saved.filter(m=>m.t!=='public-'+key);write('saved',saved);count();
   const drafts=draftsOf(row);
   if(el.querySelector('.alsoDraft')?.checked)removeDrafts(drafts.map(t=>t.id));
-  else if(drafts.length){for(const t of drafts)delete t.published;write('tours',locals)}
+  else if(drafts.length){for(const t of drafts){delete t.published;delete t.publishedFingerprint}write('tours',locals)}
   mineRows=mineRows.filter(r=>r!==row);renderMine();notify('Edition deleted.');
  }catch(error){
   status.textContent=error.message;b.disabled=false;
@@ -848,7 +898,7 @@ document.addEventListener('input',e=>{
   persist(draft);
   return;
  }
-if(el.dataset.field){draft[el.dataset.field]=el.value;persist(draft);if(el.dataset.field==='title'&&$('#choose option:checked'))$('#choose option:checked').textContent=el.value}if(el.dataset.stop){const i=+el.dataset.i,s=draft.stops[i];s[el.dataset.stop]=el.value;if(el.dataset.stop==='title'){delete s.autoTitle;el.closest('details').querySelector('summary').textContent=pad(i+1)+'  '+s.title}persist(draft)}});
+if(el.dataset.field){draft[el.dataset.field]=el.value;persist(draft);if(el.dataset.field==='title')studioChoices()}if(el.dataset.stop){const i=+el.dataset.i,s=draft.stops[i];s[el.dataset.stop]=el.value;if(el.dataset.stop==='title'){delete s.autoTitle;el.closest('details').querySelector('summary').textContent=pad(i+1)+'  '+s.title}persist(draft)}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset?.chainAdd!==undefined){e.preventDefault();chainAdd(e.target)}});
 // Single-line fields can glue pasted lines together, so a multi-line paste is inserted with the
 // line breaks turned into spaces (chainAdd splits on whitespace).

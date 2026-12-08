@@ -116,3 +116,13 @@ footer .bar{flex-wrap:wrap}
 .mine-draft {display:flex;gap:8px;align-items:center;flex-basis:100%;justify-content:flex-end}.mine-draft input {accent-color:var(--rust)}
 .title-row .actions {display:flex;gap:10px;flex-wrap:wrap}
 @media(max-width:720px){.mine-draft {justify-content:flex-start}}
+.tour-badge {display:inline-flex;align-items:center;gap:6px;margin-right:10px;padding:2px 8px;border:1px solid var(--line);border-radius:999px;font:600 11px/1.6 var(--mono);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;vertical-align:1px}
+.tour-badge[data-kind="draft"] {border-style:dashed;border-color:var(--muted);color:var(--muted)}
+.tour-badge[data-kind="draft"]:before {content:'';width:6px;height:6px;border-radius:50%;border:1px solid currentColor}
+.tour-badge[data-kind="published"] {background:var(--ink);border-color:var(--ink);color:var(--cream)}
+.tour-badge[data-kind="published"]:before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.tour-badge[data-kind="changed"] {border-color:var(--rust);color:var(--rust);background:var(--accent-wash)}
+.tour-badge[data-kind="changed"]:before {content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.tour-status {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 22px;padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+.tour-status[data-kind="draft"] {border-style:dashed}
+.tour-status .tour-badge {margin-right:0}.tour-status .sub {margin:0;flex:1 1 260px}
