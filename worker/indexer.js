@@ -33,9 +33,9 @@ export async function indexEdition(env, did, collection, rkey, value) {
   const title = String(value.edition.title).trim().slice(0, 140) || 'Untitled exhibition';
   const statements = [
     env.DB.prepare('DELETE FROM refs WHERE edition_uri = ?').bind(uri),
-    env.DB.prepare(`INSERT INTO editions (uri, did, collection, rkey, title, created_at, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(uri) DO UPDATE SET title = excluded.title, created_at = excluded.created_at, indexed_at = excluded.indexed_at`)
-      .bind(uri, did, collection, rkey, title, created, new Date().toISOString()),
+    env.DB.prepare(`INSERT INTO editions (uri, did, collection, rkey, title, created_at, indexed_at, listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(uri) DO UPDATE SET title = excluded.title, created_at = excluded.created_at, indexed_at = excluded.indexed_at, listed = excluded.listed`)
+      .bind(uri, did, collection, rkey, title, created, new Date().toISOString(), value.directoryListed === true ? 1 : 0),
   ];
   const refs = refsOf(value.edition);
   for (let i = 0; i < refs.length; i += ROWS_PER_INSERT) {
@@ -159,9 +159,21 @@ export async function reconcile(env) {
 
 export async function backlinks(env, subject) {
   const rows = await env.DB.prepare(`SELECT e.did, e.collection, e.rkey, e.title, r.stop FROM refs r JOIN editions e ON e.uri = r.edition_uri
-    WHERE r.subject = ?
+    WHERE r.subject = ? AND e.listed = 1
+      AND e.did || '~' || e.rkey || '/' || (r.stop + 1) NOT IN (SELECT target FROM blocks WHERE kind = 'stop')
       AND e.did NOT IN (SELECT target FROM blocks WHERE kind = 'did')
       AND e.did || '~' || e.rkey NOT IN (SELECT target FROM blocks WHERE kind = 'edition')
     ORDER BY e.created_at DESC LIMIT 24`).bind(subject).all();
   return rows.results || [];
+}
+
+// Page by date and URI so equal timestamps have a stable order.
+export async function directory(env, before, uri) {
+  const rows = (await env.DB.prepare(`SELECT uri,did,rkey,title,created_at FROM editions
+    WHERE listed=1 AND (created_at,uri)<(?,?)
+    AND did NOT IN (SELECT target FROM blocks WHERE kind='did')
+    AND did || '~' || rkey NOT IN (SELECT target FROM blocks WHERE kind='edition')
+    ORDER BY created_at DESC,uri DESC LIMIT 25`).bind(before || 'z',uri || '').all()).results || [];
+  const last=rows[23];
+  return {editions:rows.slice(0,24),next:rows.length>24?{before:last.created_at,uri:last.uri}:null};
 }

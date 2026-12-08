@@ -2,7 +2,8 @@ import {observeWalk,resetWalk,playMedia} from './walk.js';
 import {getEditionByLink,editionPath,relatedEditions} from './editions.js';
 import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
-import {editionBlocked,draftBlocked} from './moderation.js';
+import {faqPage} from './faq.js';
+import {editionBlocked,draftBlocked,blocklist} from './moderation.js';
 import {planThread,postThread,threadUrl} from './thread.js';
 import {mountCardDesigner,encodeSpec} from './cardmaker.js';
 const $=s=>document.querySelector(s);
@@ -29,8 +30,22 @@ let locals=read('tours',[]),saved=read('saved',[]),layout=read('layout','grid'),
 const all=()=>[...built,...publicEditions.values(),...locals,...(shared&&!locals.some(t=>t.id===shared.id)?[shared]:[])];
 const get=id=>all().find(t=>t.id===id);
 const tourTitle=t=>t.title;
-const leadWork=t=>t.stops.map(s=>s.items[s.lead||0]).find(a=>a?.image)||t.stops.flatMap(s=>s.items).find(a=>a.image);
-const cover=t=>t.publicCover||t.stops.map(s=>s.items[s.lead||0]).find(a=>a?.image)?.image||t.stops.flatMap(s=>s.items).find(a=>a.image)?.image||'';
+function coverChoices(stop) {
+ return stop.items.flatMap((item,work)=>{
+   if(unavailable(item))return [];
+   const quote=item.post?.quote;
+   const candidates=[...images(item),...(quote?.status==='ok'?images(quote):[])];
+   const seen=new Set();
+   return candidates.filter(p=>{if(seen.has(p.image))return false;seen.add(p.image);return true})
+     .map((picture,index)=>({...picture,work,index}));
+ });
+}
+function stopCover(stop) {
+ const choices=coverChoices(stop);
+ return choices.find(p=>p.work===stop.coverWork && p.index===stop.coverImage)
+   || choices.find(p=>p.work===(stop.lead||0)) || choices[0];
+}
+const cover=t=>t.publicCover||t.stops.map(stopCover).find(Boolean)?.image||'';
 const desc=t=>t.description;
 const date=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}):'';
 function link(t,i,j){const base=t.editionKey?'#/edition/'+encodeURIComponent(t.editionKey):t===shared?'#/open/'+key:'#/tour/'+encodeURIComponent(t.id);return base+(i===undefined?'':'/'+(i+1)+(j?'/'+(j+1):''))}
@@ -38,24 +53,63 @@ const stopKey=(t,i)=>t.stops[i].id||String(i);
 function marked(t,i){return saved.some(m=>m.t===t.id&&m.s===stopKey(t,i))}
 function bookmark(t,i){return '<button class="bookmark" data-do="mark" data-t="'+esc(t.id)+'" data-i="'+i+'" aria-pressed="'+marked(t,i)+'" aria-label="'+(marked(t,i)?'Unsave ':'Save ')+esc(t.stops[i].title)+'">'+icon('book')+'</button>'}
 function count(){$('#counter').textContent=saved.length?' ('+saved.length+')':''}
-function card(t,i){const s=t.stops[i],a=s.items[s.lead||0]||s.items[0],art=a.image||s.items.find(v=>v.image)?.image;
+function card(t,i){const s=t.stops[i],a=s.items[s.lead||0]||s.items[0],art=stopCover(s)?.image;
 return '<article class="card"><a href="'+link(t,i)+'"><div class="thumb">'+(art?pic(art):'<div class="sampletext">'+esc((a.text||s.title).slice(0,80))+'</div>')+'<span class="stamp">Stop '+pad(i+1)+'</span></div><h3>'+esc(s.title)+'</h3><p class="sub">'+esc(a.author)+' · '+s.items.length+' '+(s.items.length===1?'record':'records')+'</p></a>'+bookmark(t,i)+'</article>'}
 function layoutSwitch(){return '<div class="switch" aria-label="Stop layout">'+['grid','list'].map(k=>'<button class="'+(k===layout?'on':'')+'" data-do="layout" data-layout="'+k+'" aria-label="'+(k==='grid'?'Gallery':'List')+' view" aria-pressed="'+(k===layout)+'">'+icon(k)+(k==='grid'?'Gallery':'List')+'</button>').join('')+'</div>'}
 function home(t){
- const other=built.find(v=>v!==t),lead=!t.publicCover&&leadWork(t),leadStop=lead&&t.stops.find(s=>s.items.includes(lead));
- main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(lead?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
+ const other=built.find(v=>v!==t),leadStop=!t.publicCover&&t.stops.find(s=>stopCover(s)),picture=leadStop&&stopCover(leadStop),lead=picture&&leadStop.items[picture.work];
+ main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(picture?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
 }
-function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
-function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);const i=t?.stops.findIndex((s,k)=>stopKey(t,k)===m.s);return t&&i>=0?card(t,i):''}).join('');
- main.innerHTML='<section class="wrap page"><h1>Saved stops</h1>'+(cards?'<p class="sub">Kept on this device.</p><div class="grid shelf">'+cards+'</div>':'<div class="empty">'+icon('book')+'<p>Bookmark a stop to return to it here.</p><a class="btn fill" href="#/">Explore the exhibition</a></div>')+'</section>';
- if(loadMissing) {
-   const unknown=[...new Set(saved.map(m=>m.t).filter(id=>id.startsWith('public-')&&!get(id)))];
-   Promise.allSettled(unknown.map(async id=>{
-     const key=id.slice(7);
-     if(await editionBlocked(key)) return;
-     restorePublished(await getEditionByLink(key),key);
-   })).then(()=>{if(unknown.length && location.hash==='#/saved') shelf(false)});
+function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><section class="directory-section"><h2>Open Directory</h2><div class="directory-list" id="directory"></div><button class="btn" id="moreEditions" hidden>Show more exhibitions</button><p class="sub" id="directoryStatus" role="status"></p></section><h2>Examples and local tours</h2><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
+async function loadDirectory(){
+ const list=$('#directory'),more=$('#moreEditions'),status=$('#directoryStatus');let next=null;
+ async function load(){
+   more.disabled=true;status.textContent='Loading exhibitions…';
+   try{
+     const res=await fetch('/api/directory?'+new URLSearchParams(next||{}));
+     if(!res.ok)throw Error();
+     const data=await res.json();
+     for(const row of data.editions){
+       const a=document.createElement('a'),title=document.createElement('strong'),date=document.createElement('small');
+       a.href=editionPath(row.did,row.rkey);title.textContent=row.title;
+       date.textContent=new Date(row.created_at).toLocaleDateString();a.append(title,date);list.append(a);
+     }
+     next=data.next;more.hidden=!next;more.textContent='Show more exhibitions';
+     status.textContent=list.children.length?'':'No exhibitions have been listed yet.';
+   }catch{more.hidden=false;more.textContent='Retry';status.textContent='The public directory could not be loaded.'}
+   finally{more.disabled=false}
  }
+ more.onclick=load;await load();
+}
+const directoryChoice=listed=>'<label class="directory-choice"><input type="checkbox" id="directoryListed" '+(listed?'checked':'')+'> List in the Open Directory</label><p class="sub">On: anyone browsing Plinthy can discover this edition. Off: the edition stays public on AT Protocol and anyone with its link can open it.</p>';
+function listingControl(){
+ const t=current, own=!!(t?.editionKey && t.editionKey.split('~')[0]===signedDid && t.listable);
+ $('#listingSettings').hidden=!own;
+}
+async function saveVisibility(){
+ const t=current,listed=$('#directoryListed').checked,button=$('[data-do="saveVisibility"]'),status=$('#listingStatus');
+ button.disabled=true;
+ try{await (await auth()).setDirectoryListing(...t.editionKey.split('~'),listed);t.listed=listed;dialog.close();notify('Directory preference saved. The index will refresh shortly.')}
+ catch(error){status.textContent=error.message;button.disabled=false;if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Authorize directory changes'}}
+}
+async function shelf(){
+ const publicIds=[...new Set(saved.map(m=>m.t).filter(id=>id.startsWith('public-')))];
+ const visible=new Set();
+ await Promise.allSettled(publicIds.map(async id=>{
+   const key=id.slice(7);
+   if(await editionBlocked(key)){publicEditions.delete(key);return}
+   const t=publicEditions.get(key);
+   if(t)redactStops(t,key,await blocklist());
+   else await restorePublished(await getEditionByLink(key),key);
+   visible.add(id);
+ }));
+ if(location.hash!=='#/saved')return;
+ const cards=saved.map(m=>{
+   if(m.t.startsWith('public-')&&!visible.has(m.t))return '';
+   const t=get(m.t),i=t?.stops.findIndex((s,k)=>stopKey(t,k)===m.s);
+   return t&&i>=0?card(t,i):'';
+ }).join('');
+ main.innerHTML='<section class="wrap page"><h1>Saved stops</h1>'+(cards?'<p class="sub">Kept on this device.</p><div class="grid shelf">'+cards+'</div>':'<div class="empty">'+icon('book')+'<p>Bookmark a stop to return to it here.</p><a class="btn fill" href="#/">Explore the exhibition</a></div>')+'</section>';
 }
 function images(a){const pics=[{image:a.image,alt:a.alt},...(a.relatedImages||[]),...(a.images||[]).map(i=>({image:i.url||i.image,alt:i.alt}))];return pics.filter((p,i)=>safe(p.image)&&pics.findIndex(v=>v.image===p.image)===i)}
 function artButton(p){return '<button class="art" data-do="enlarge" data-src="'+esc(p.image)+'" data-alt="'+esc(p.alt||'Artwork')+'" aria-label="Enlarge artwork">'+pic(p.image,p.alt)+'<span class="enlarge">'+icon('expand')+'</span></button>'}
@@ -165,6 +219,7 @@ function itemControls(i,j) {
 function arrangeWork(i,j,action,destination) {
   const stop=draft.stops[i],work=stop?.items[j];
   if (!work) return;
+  const oldCover=stop.items[stop.coverWork];
   const oldLead=stop.items[stop.lead||0];
   let nextIndex=j;
   let nextStop=i;
@@ -183,6 +238,7 @@ function arrangeWork(i,j,action,destination) {
     [stop.items[nextIndex],stop.items[j]]=[work,stop.items[nextIndex]];
     stop.lead=stop.items.indexOf(oldLead);
   }
+  if(oldCover){stop.coverWork=stop.items.indexOf(oldCover);if(stop.coverWork<0){delete stop.coverWork;delete stop.coverImage}}
   persist(draft);
   sequence();
   editTarget={i:nextStop,j:nextIndex};
@@ -213,7 +269,7 @@ function itemFields(item, stopIndex, itemIndex) {
 }
 function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Notes, labels and layout for each stop appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button>'+(t.published?'<button class="btn" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div><p class="sub">Draft saved on this device.</p>':'';chain()}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
- main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
+ main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="intakeBox"></div><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
 }
 const exampleStops=[['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k'],['at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u']];
 async function enrich(t,stops,isLocal){for(const s of stops){await Promise.all(s.items.map(async a=>{if(a.input)Object.assign(a,await resolveItem(a.input))}));if(s.autoTitle){s.title=s.items[0].title||s.title;delete s.autoTitle}if(isLocal)write('tours',locals);if(t===current&&!dialog.open){if($('.reader'))reader(t,stopNo,recordNo);else if($('.hero'))home(t)}if($('#sequence')&&draft===t&&!$('#sequence details[open]'))sequence()}}
@@ -237,6 +293,21 @@ function chainWork(a,i,j){
   +'<span class="chain-text"><span class="chain-name">'+esc(name)+'</span><span class="chain-sub">'+esc([status||a.kind,by||host].filter(Boolean).join(' · '))+'</span></span>'
   +'<button type="button" class="chain-remove" data-do="chainRemove" data-i="'+i+'" data-j="'+j+'" aria-label="Remove work '+(j+1)+' from stop '+(i+1)+'">×</button></div></li>';
 }
+function showSettings(){
+ const group=(name,title,options)=>'<fieldset class="preferences"><legend>'+title+'</legend>'+options.map(([value,label,detail])=>
+   '<label><input type="radio" name="pref-'+name+'" data-preference="'+name+'" value="'+value+'" '+(document.documentElement.dataset[name]===value?'checked':'')+'><span>'+label+(detail?'<small>'+detail+'</small>':'')+'</span></label>').join('')+'</fieldset>';
+ modal('Settings',group('theme','Appearance',[['light','Light'],['dark','Dark']])+group('studio','Studio layout',[['lighttable','Light table','Arrange stops by their cover images.'],['catalogue','Catalogue','Edit works in an ordered list.'],['intake','Intake desk','Paste links in batches and choose their destination.']]));
+}
+document.addEventListener('plinthy-preference',e=>{if(e.detail==='studio'&&$('#chain'))chain()});
+function coverControl(stop,i){
+ const chosen=stopCover(stop);
+ return '<button class="stop-cover" data-do="pickCover" data-i="'+i+'" aria-label="Choose cover for '+esc(stop.title)+'">'+(chosen?pic(chosen.image,chosen.alt||''):'')+'<span>'+(chosen?'Change cover':'Choose cover')+'</span></button>';
+}
+function showCoverPicker(i){
+ const stop=draft.stops[i],current=stopCover(stop);
+ const choices=coverChoices(stop).map(p=>'<button data-do="useCover" data-i="'+i+'" data-work="'+p.work+'" data-image="'+p.index+'" aria-pressed="'+(current?.work===p.work&&current.index===p.index)+'">'+pic(p.image,p.alt||'')+'<span>'+esc(p.alt||stop.items[p.work].displayTitle||stop.items[p.work].title||'Image')+'</span></button>').join('');
+ modal('Choose a cover','<p class="sub">'+esc(stop.title)+'</p>'+(choices?'<div class="cover-grid">'+choices+'</div>':'<p class="cover-empty">No displayable images yet. Add an image-bearing link to this stop.</p>'));
+}
 function chainField(i,slot,placeholder){
  return '<li class="chain-link chain-blank"><span class="chain-dot" aria-hidden="true"></span><div class="chain-field">'
   +'<input type="text" inputmode="url" autocomplete="off" spellcheck="false" data-chain-add="'+i+'" data-slot="'+slot+'" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'">'
@@ -246,15 +317,24 @@ function chain(focusSlot){
  const box=$('#chain');if(!box)return;
  const active=document.activeElement,keep=active&&box.contains(active)&&active.dataset.slot?{slot:active.dataset.slot,value:active.value,start:active.selectionStart,end:active.selectionEnd}:null;
  const t=draft,n=t.stops.length;
+ const mode=document.documentElement.dataset.studio;
  const stops=t.stops.map((s,i)=>'<li class="chain-stop">'
+  +(mode==='lighttable'?coverControl(s,i):'')
   +'<div class="chain-head"><span class="chain-marker" aria-hidden="true">'+pad(i+1)+'</span>'
   +'<input class="chain-title" data-chain-title data-i="'+i+'" data-slot="title-'+i+'" value="'+esc(s.title)+'" maxlength="140" placeholder="Stop '+(i+1)+' title" aria-label="Stop '+(i+1)+' title">'
   +'<span class="chain-count">'+s.items.length+(s.items.length===1?' work':' works')+'</span></div>'
   +'<ol class="chain-links" aria-label="Works in stop '+(i+1)+'">'+s.items.map((a,j)=>chainWork(a,i,j)).join('')
-  +(s.items.length<MAX_WORKS?chainField(i,'link-'+i,'Add another link to stop '+(i+1)):'')+'</ol></li>').join('');
+  +(mode!=='intake'&&s.items.length<MAX_WORKS?chainField(i,'link-'+i,'Add another link to stop '+(i+1)):'')+'</ol></li>').join('');
  const next=n<MAX_STOPS?'<li class="chain-stop chain-next"><div class="chain-head"><span class="chain-marker" aria-hidden="true">'+pad(n+1)+'</span><span class="chain-next-label">'+(n?'Next stop':'First stop')+'</span></div>'
   +'<ol class="chain-links">'+chainField(-1,'new',n?'Paste a link to start stop '+(n+1):'Paste a link to start the first stop')+'</ol></li>':'';
- box.innerHTML='<ol class="chain-list">'+stops+next+'</ol>';
+ box.innerHTML='<ol class="chain-list">'+stops+(mode==='intake'?'':next)+'</ol>';
+ const intake=$('#intakeBox');
+ if(mode==='intake'){
+   if(!intake.hasChildNodes())intake.innerHTML='<h3>Add links</h3><label class="field">Links<textarea id="intakeLinks" rows="3" placeholder="Paste one or more links"></textarea><span class="chain-error" role="alert"></span></label><label class="field">Destination<select id="intakeDestination"></select></label><button class="btn fill" data-do="intakeAdd">Add to tour</button>';
+   const select=$('#intakeDestination'),previous=select.value;
+   select.innerHTML='<option value="-1">New stop for each link</option>'+t.stops.map((s,i)=>'<option value="'+i+'">'+pad(i+1)+' · '+esc(s.title)+'</option>').join('');
+   if([...select.options].some(o=>o.value===previous))select.value=previous;
+ }else intake.replaceChildren();
  const target=focusSlot?{slot:focusSlot,value:''}:keep;
  const el=target&&box.querySelector('[data-slot="'+target.slot+'"]');
  if(el){el.value=target.value;el.focus({preventScroll:!focusSlot});if(focusSlot)el.scrollIntoView({block:'nearest'});else try{el.setSelectionRange(target.start,target.end)}catch{}}
@@ -262,13 +342,14 @@ function chain(focusSlot){
 // Add the links typed or pasted in a chain field: to that stop, or as new stops (one per link).
 function chainAdd(el){
  const err=el.parentElement.querySelector('.chain-error'),value=el.value.trim();
- if(!value)return;
+ if(!value){el.focus();return}
+ err.textContent='';el.removeAttribute('aria-invalid');
  // Several links separated by spaces or line breaks; anything else is one (possibly bad) entry.
  const parts=value.split(/\s+/),links=parts.length>1&&parts.every(v=>v.includes('://'))?parts:[value];
  let items;
  try{items=links.map((input,k)=>{try{return {...fallbackItem(input),input}}catch(e){throw Error((links.length>1?'Link '+(k+1)+': ':'')+e.message)}})}
  catch(e){err.textContent=e.message;el.setAttribute('aria-invalid','true');return}
- const i=+el.dataset.chainAdd;let added,focus;
+ const i=el.id==='intakeLinks'?Number($('#intakeDestination').value):+el.dataset.chainAdd;let added,focus;
  if(i>=0){
   const s=draft.stops[i];
   if(s.items.length+items.length>MAX_WORKS){err.textContent='A stop holds up to '+MAX_WORKS+' works.';return}
@@ -280,11 +361,12 @@ function chainAdd(el){
  }
  if(links.length>1)notify(i>=0?'Added '+items.length+' works to stop '+pad(i+1):'Added '+added.length+' stops');
  items.forEach(a=>lookingUp.add(a));
- el.value='';persist(draft);sequence();chain(focus);
+ el.value='';persist(draft);sequence();chain(focus);if(el.id==='intakeLinks')el.focus();
  enrich(draft,added,true).finally(()=>{items.forEach(a=>lookingUp.delete(a));chain()});
 }
 function chainRemove(i,j){
  const s=draft.stops[i];if(!s)return;
+ if(s.coverWork===j){delete s.coverWork;delete s.coverImage}else if(s.coverWork>j)s.coverWork--;
  s.items.splice(j,1);
  if(!s.items.length){const k=stopKey(draft,i);saved=saved.filter(m=>m.t!==draft.id||m.s!==k);write('saved',saved);draft.stops.splice(i,1);count();notify('Stop '+pad(i+1)+' removed')}
  else if(s.lead>=s.items.length)s.lead=0;
@@ -298,7 +380,7 @@ function addExampleStops(){
 }
 function serial(t) {
  return {v:3,id:t.id,title:t.title,curator:t.curator,date:t.date,description:t.description,
-  stops:t.stops.map(s=>({title:s.title,note:s.note,layout:stopLayout(s),lead:s.lead||0,items:s.items.map(a=>({
+  stops:t.stops.map(s=>({title:s.title,note:s.note,layout:stopLayout(s),lead:s.lead||0,...(Number.isInteger(s.coverWork)?{coverWork:s.coverWork,coverImage:s.coverImage}:{}),items:s.items.map(a=>({
     ...(a.capture ? {captureKey:a.capture.join('/')} : {input:a.atUri||a.input||a.url}),
     sourceRef:canonicalSource(a)||undefined,
     commentary:a.commentary||undefined,displayTitle:a.displayTitle||undefined,originalUrl:a.originalUrl||undefined
@@ -323,7 +405,7 @@ function restoreItem(data) {
 }
 function encode(obj){return btoa(Array.from(new TextEncoder().encode(JSON.stringify(obj)),v=>String.fromCharCode(v)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function restore(k){if(!k||k.length>120000)throw Error();const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(k.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));if(![1,2,3].includes(d.v)||!Array.isArray(d.stops)||!d.stops.length||d.stops.length>80)throw Error();let hash=2166136261;for(const c of k)hash=Math.imul(hash^c.charCodeAt(0),16777619);const str=(v,n)=>String(v||'').slice(0,n);
-return {id:'edition-'+(hash>>>0).toString(36),origin:str(d.id,80),title:str(d.title,140),curator:str(d.curator,140),date:str(d.date,10),description:str(d.description,350),stops:d.stops.map(s=>{const entries=d.v===1?s.links?.map(input=>({input})):s.items;if(!Array.isArray(entries)||!entries.length||entries.length>50)throw Error();return {title:str(s.title,140),note:str(s.note,800),layout:stopLayout(s),lead:Number.isInteger(s.lead)&&entries[s.lead]?s.lead:0,items:entries.map(restoreItem)}})}}
+return {id:'edition-'+(hash>>>0).toString(36),origin:str(d.id,80),title:str(d.title,140),curator:str(d.curator,140),date:str(d.date,10),description:str(d.description,350),stops:d.stops.map(s=>{const entries=d.v===1?s.links?.map(input=>({input})):s.items;if(!Array.isArray(entries)||!entries.length||entries.length>50)throw Error();return {title:str(s.title,140),note:str(s.note,800),layout:stopLayout(s),lead:Number.isInteger(s.lead)&&entries[s.lead]?s.lead:0,...(entries[s.coverWork]&&Number.isInteger(s.coverWork)&&Number.isInteger(s.coverImage)&&s.coverImage>=0?{coverWork:s.coverWork,coverImage:s.coverImage}:{}),items:entries.map(restoreItem)}})}}
 function share(t,i,j,walk=false){const u=new URL(location.origin+'/');if(t.editionKey){const [did,rkey]=t.editionKey.split('~');const url=editionPath(did,rkey,i,j);u.search=new URL(url,location.origin).search}
  else if(built.includes(t)){u.searchParams.set('x',t.id);if(i!==undefined)u.searchParams.set('s',String(i+1));if(j!==undefined)u.searchParams.set('w',String(j+1))}
  else if(t===shared)u.hash=walk?walkLink(t,i,j):link(t,i,j);else{const token=encode(serial(t));if(token.length>120000){notify('This edition is too large for a portable link. Split it into smaller tours.');return}u.hash='#/open/'+token+(walk?'/walk':'')+(i!==undefined?'/'+(i+1)+(j!==undefined?'/'+(j+1):''):'')}
@@ -345,8 +427,10 @@ let editTarget;
 function openEditor(t, i, j, copy) {
  let editable = t;
  if (copy) {
+  const stops=t.stops.filter(s=>!s.blockedOnSite);
+  i=Math.max(0,stops.indexOf(t.stops[i]));
   editable = {...blank(),title:t.title+' — annotated edition',description:t.description,
-   stops:t.stops.map((s,index)=>({...s,id:crypto.randomUUID(),items:s.items.map(a=>({...a}))}))};
+   stops:stops.map(s=>({...s,id:crypto.randomUUID(),items:s.items.map(a=>({...a}))}))};
  }
  persist(editable);
  editTarget = {i,j};
@@ -409,6 +493,10 @@ async function threadPreview(){
  if(!target){notify('Publish the exhibition first.');return}
  const account=(await auth()).currentAccount();
  if(!account?.handle){openAccount();const info=$('#authStatus');if(info)info.textContent='Sign in to post this exhibition as a thread.';return}
+ if(!target.key.startsWith('x:')){
+  if(await editionBlocked(target.key)){notify('This exhibition is unavailable on Plinthy.');return}
+  target.t=await restorePublished(await getEditionByLink(target.key),target.key);
+ }
  const cardKey=target.key;
  target.key=account.did+'|'+target.key;
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
@@ -462,6 +550,7 @@ async function showPublication() {
   }
   const previous=publishingTour.published;
   modal('Publish edition','<p class="sub">Publish a public copy to @'+esc(account.handle)+'’s ATProto repository. Future draft edits stay local until you publish again.</p>'
+    +directoryChoice(false)
     +(previous?'<p class="links">'+'<a class="textlink" href="'+esc(editionPath(previous.did,previous.rkey))+'">Latest published edition</a>'+'</p>':'')
     +'<div class="actions"><button class="btn fill" data-do="publishConfirm">Publish to ATProto</button></div><p class="error" id="publishStatus" role="status"></p>');
 }
@@ -480,7 +569,7 @@ async function publishCurrent() {
     if (safe(image)) edition.cover=new URL(image,location.origin+'/').href;
     // ATProto DAG-CBOR records only accept JSON-compatible values.
     const record=JSON.parse(JSON.stringify(edition));
-    const published=await (await auth()).publishEdition(record);
+    const published=await (await auth()).publishEdition(record,$('#directoryListed').checked);
     t.published=published;
     persist(t);
     const url=new URL(editionPath(published.did,published.rkey),location.origin).href;
@@ -536,15 +625,25 @@ async function downloadCover(t) {
   },'image/jpeg',.88);
 }
 
-function restorePublished(record,key) {
+async function restorePublished(record,key) {
+  const blocks=await blocklist();
   const t=restore(encode(record.edition));
   t.id='public-'+key;
   t.editionKey=key;
   const coverUrl = safe(record.edition.cover);
   // Covers are only shown from Bluesky's own media hosts, where moderation labels apply.
   t.publicCover = coverUrl.startsWith('https://cdn.bsky.app/') || coverUrl.startsWith('https://video.bsky.app/') ? coverUrl : '';
+  t.listed=record.directoryListed===true;t.listable=record.$type==='party.funferall.plinthy.exhibition';
+  redactStops(t,key,blocks);
   publicEditions.set(key,t);
   return t;
+}
+function redactStops(t,key,blocks){
+  t.stops=t.stops.map((stop,i)=>{
+    if(!blocks.stops.has(key+'/'+(i+1)))return stop;
+    t.publicCover='';
+    return {blockedOnSite:true,title:'Unavailable stop',note:'This stop has been removed from Plinthy.',items:[{sourceStatus:'removed',title:'Unavailable work',url:''}]};
+  });
 }
 let routeGeneration=0;
 
@@ -566,13 +665,14 @@ async function route() {
   const changed=pageKey!==last;
   if(changed)comp=false;
   last=pageKey;
-  current=null;
+  current=null;listingControl();
   count();
   for(const a of document.querySelectorAll('[data-nav]')) {
     a.classList.toggle('active',a.dataset.nav===(['exhibitions','saved','studio'].includes(view) ? view : 'view'));
   }
   if(view==='studio') studio();
-  else if(view==='exhibitions') catalog();
+  else if(view==='exhibitions'){catalog();loadDirectory()}
+  else if(view==='faq')main.innerHTML=faqPage();
   else if(view==='saved') shelf();
   else if(!view||['tour','open','edition'].includes(view)) {
     let refresh=false,t;
@@ -582,11 +682,12 @@ async function route() {
         if(await editionBlocked(id)){if(generation===routeGeneration)missing(BLOCKED);return}
         if(generation!==routeGeneration)return;
         t=publicEditions.get(id);
+        if(t)redactStops(t,id,await blocklist());
         if(!t) {
           main.innerHTML='<div class="wrap page"><p role="status">Opening published edition…</p></div>';
           const record=await getEditionByLink(id);
           if(generation!==routeGeneration)return;
-          t=restorePublished(record,id);
+          t=await restorePublished(record,id);if(generation!==routeGeneration)return;
           refresh=true;
         }
       } catch {
@@ -602,8 +703,9 @@ async function route() {
       }
       t=shared;
     } else t=view ? get(encodedId) : built[0];
+    if(generation!==routeGeneration)return;
     if(!t?.stops.length){missing();return}
-    current=t;
+    current=t;listingControl();
     if(isWalk) {
       const i=Math.min(t.stops.length-1,Math.max(0,Number(stopOrItem||1)-1))||0;
       const j=workIndex && t.stops[i]?.items[+workIndex-1] ? +workIndex-1 : undefined;
@@ -617,12 +719,21 @@ async function route() {
     }
     if(refresh&&!isWalk)enrich(t,t.stops,false);
   } else missing();
-  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':'Exhibitions')+' · Plinthy';
+  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':view==='faq'?'Frequently asked questions':'Exhibitions')+' · Plinthy';
   if(changed&&!isWalk){window.scrollTo(0,0);main.focus({preventScroll:true})}
   if(view==='studio')focusEditor();
 }
 document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDefault();main.focus();main.scrollIntoView();return}const b=e.target.closest('[data-do]');if(!b){if(e.target===dialog)dialog.close();return}const i=Number(b.dataset.i),act=b.dataset.do;
  switch(act){
+ case 'listingSettings':modal('Directory visibility',directoryChoice(current.listed)+'<p class="error" role="status" id="listingStatus"></p><button class="btn fill" data-do="saveVisibility">Save visibility</button>');break;
+ case 'saveVisibility':saveVisibility();break;
+ case 'settings':showSettings();break;
+ case 'intakeAdd':chainAdd($('#intakeLinks'));break;
+ case 'pickCover':showCoverPicker(i);break;
+ case 'useCover':{
+  const stop=draft.stops[i];stop.coverWork=Number(b.dataset.work);stop.coverImage=Number(b.dataset.image);
+  persist(draft);dialog.close();chain();document.querySelector('[data-do="pickCover"][data-i="'+i+'"]')?.focus();break;
+ }
  case 'account':openAccount();break;
  case 'chooseHandle':$('#handle').value=b.dataset.handle;$('#suggestions').hidden=true;$('#handle').focus();break;
  case 'signOut':auth().then(m=>m.signOut()).then(()=>dialog.close()).catch(()=>notify('Could not sign out. Try again.'));break;
@@ -656,6 +767,7 @@ document.addEventListener('input',e=>{
  if (el.matches('select[data-stop]')) return;
  if (el.id==='handle') {scheduleSuggestions(el);return}
  if (el.dataset.chainAdd!==undefined) {el.removeAttribute('aria-invalid');el.parentElement.querySelector('.chain-error').textContent='';return}
+ if(el.id==='intakeLinks'){el.removeAttribute('aria-invalid');el.parentElement.querySelector('.chain-error').textContent='';return}
  if (el.dataset.chainTitle!==undefined) {const i=+el.dataset.i,s=draft.stops[i];if(!s)return;s.title=el.value;delete s.autoTitle;persist(draft);const row=$('#sequence details[data-stop-index="'+i+'"]');if(row){row.querySelector('summary').textContent=pad(i+1)+'  '+s.title;const f=row.querySelector('[data-stop="title"]');if(f)f.value=s.title}return}
  if (el.dataset.entry) {
   const item=draft.stops[+el.dataset.i]?.items[+el.dataset.j];
@@ -706,6 +818,17 @@ function openAccount() {
  $('#handle').focus();
 }
 
+function accountSuggestion(actor) {
+ const name=actor.displayName?.trim() || actor.handle;
+ const initial=Array.from(name)[0] || '@';
+ const photo=typeof actor.avatar==='string' && /^https:\/\//i.test(actor.avatar)
+   ? '<img src="'+esc(actor.avatar)+'" alt="" width="40" height="40" referrerpolicy="no-referrer">' : '';
+ return '<li><button type="button" data-do="chooseHandle" data-handle="'+esc(actor.handle)+'">'
+   +'<span class="suggestion-photo" aria-hidden="true">'+esc(initial)+photo+'</span>'
+   +'<span class="suggestion-name"><strong>'+esc(name)+'</strong><span class="sub">@'+esc(actor.handle)+'</span></span>'
+   +'</button></li>';
+}
+
 function scheduleSuggestions(field) {
  clearTimeout(searchTimer);
  pendingSearch?.abort();
@@ -720,8 +843,8 @@ function scheduleSuggestions(field) {
   try {
    const actors = await (await auth()).getSuggestions(query,controller.signal);
    if (controller.signal.aborted || !dialog.open || !list.isConnected) return;
-   list.innerHTML = actors.map(a=>'<li><button type="button" data-do="chooseHandle" data-handle="'+esc(a.handle)+'">'
-    +'<strong>'+esc(a.displayName || a.handle)+'</strong><br><span class="sub">@'+esc(a.handle)+'</span></button></li>').join('');
+   list.innerHTML = actors.map(accountSuggestion).join('');
+   for(const img of list.querySelectorAll('img'))img.addEventListener('error',()=>img.remove(),{once:true});
    list.hidden = !actors.length;
   } catch {
    // A failed lookup still allows the visitor to enter a full handle.
@@ -732,7 +855,7 @@ function scheduleSuggestions(field) {
 document.addEventListener('plinthy-account', event => {
  const button = $('#account');
  signedHandle = event.detail?.handle || '';
- signedDid = event.detail?.did || '';
+ signedDid = event.detail?.did || '';listingControl();
  if (current?.editionKey && $('.hero')) home(current);
  button.textContent = signedHandle ? '@'+signedHandle : event.detail ? 'Bluesky account' : 'Bluesky sign-in';
  if (event.detail) button.dataset.signed = 'true';
@@ -759,7 +882,7 @@ document.addEventListener('submit', async event => {
 });
 dialog.addEventListener('keydown', event => {
  if (!event.target.closest('.sign-in') || !['ArrowDown','ArrowUp'].includes(event.key)) return;
- const options = Array.from(document.querySelectorAll('#suggestions button'));
+ const options = Array.from(document.querySelectorAll('#suggestions:not([hidden]) button'));
  if (!options.length) return;
  event.preventDefault();
  const index = options.indexOf(event.target);

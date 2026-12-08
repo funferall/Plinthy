@@ -6,6 +6,7 @@
       "type":"record","key":"any","description":"An immutable edition of a guided exhibition.",
       "record":{"type":"object","required":["edition","sourceRefs","createdAt"],"properties":{
         "edition":{"type":"ref","ref":"#edition"},
+        "directoryListed":{"type":"boolean","description":"Explicit consent to list this edition in the Plinthy directory."},
         "sourceRefs":{"type":"array","maxLength":4000,"items":{"type":"string","format":"at-uri"}},
         "createdAt":{"type":"string","format":"datetime"}
       }}
@@ -19,6 +20,7 @@
     "stop":{"type":"object","required":["title","layout","lead","items"],"properties":{
       "title":{"type":"string","maxGraphemes":140},"note":{"type":"string","maxGraphemes":800},
       "layout":{"type":"string","enum":["sequence","comparison","conversation"]},"lead":{"type":"integer","minimum":0,"maximum":49},
+      "coverWork":{"type":"integer","minimum":0,"maximum":49},"coverImage":{"type":"integer","minimum":0},
       "items":{"type":"array","minLength":1,"maxLength":50,"items":{"type":"ref","ref":"#item"}}
     }},
     "item":{"type":"object","properties":{

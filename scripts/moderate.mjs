@@ -44,7 +44,11 @@ async function target(input) {
     if (open) return {kind:'draft', target:createHash('sha256').update(open[1]).digest('hex')};
     const hashEdition = /^#\/edition\/([^/]+)/.exec(url.hash);
     const e = url.searchParams.get('e') || (hashEdition && decodeURIComponent(hashEdition[1]));
-    if (e) return {kind:'edition', target:e};
+    if (e) {
+      const pos=url.searchParams.get('s') || /^#\/edition\/[^/]+\/(?:walk\/)?(\d+)/.exec(url.hash)?.[1];
+      if(pos){if(!/^(?:[1-9]|[1-7]\d|80)$/.test(pos))throw Error('Expected stop 1–80');return {kind:'stop',target:e+'/'+pos}}
+      return {kind:'edition',target:e};
+    }
     const post = /^\/profile\/([^/]+)\/post\/([^/]+)/.exec(url.pathname);
     if (url.hostname === 'bsky.app' && post) return {kind:'record', target:`at://${await didFor(post[1])}/app.bsky.feed.post/${post[2]}`};
     const profile = /^\/profile\/([^/]+)\/?$/.exec(url.pathname);

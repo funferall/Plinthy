@@ -6,6 +6,7 @@ const KINDS = {
   did: v => DID.test(v),
   record: v => SUBJECT.test(v) && v.length < 600,
   edition: v => /^did:[a-z]+:[a-zA-Z0-9.:%-]+~[a-zA-Z0-9._-]{1,120}$/.test(v) && DID.test(v.split('~')[0]),
+  stop: v => {const [key,n,...rest]=v.split('/');return !rest.length && KINDS.edition(key) && /^(?:[1-9]|[1-7]\d|80)$/.test(n)},
   draft: v => /^[0-9a-f]{64}$/.test(v),
 };
 const HIDDEN = new Set(['!hide', '!takedown', '!suspend']);
@@ -15,7 +16,7 @@ const curators = new Map();
 export async function blocks(env) {
   if (!cached || Date.now() - cachedAt > 30_000) {
     const rows = (await env.DB.prepare('SELECT target, kind FROM blocks').all()).results || [];
-    const by = {did:new Set(), record:new Set(), edition:new Set(), draft:new Set()};
+    const by = {did:new Set(), record:new Set(), edition:new Set(), draft:new Set(), stop:new Set()};
     for (const row of rows) by[row.kind]?.add(row.target);
     cached = by;
     cachedAt = Date.now();
@@ -25,7 +26,7 @@ export async function blocks(env) {
 
 export async function publicBlocklist(env) {
   const b = await blocks(env);
-  return {dids:[...b.did], records:[...b.record], editions:[...b.edition], drafts:[...b.draft]};
+  return {dids:[...b.did], records:[...b.record], editions:[...b.edition], drafts:[...b.draft], stops:[...b.stop]};
 }
 
 export async function curatorHidden(did) {
@@ -77,7 +78,7 @@ export async function admin(request, env, json) {
     return json({removed: result.meta?.changes || 0});
   }
   if (request.method === 'POST') {
-    if (!KINDS[kind]?.(String(target || ''))) return json({error:'Expected kind did, record, edition or draft with a matching target'}, 400);
+    if (!KINDS[kind]?.(String(target || ''))) return json({error:'Expected kind did, record, edition, stop or draft with a matching target'}, 400);
     await env.DB.prepare(`INSERT INTO blocks (target, kind, reason, created_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(target) DO UPDATE SET kind = excluded.kind, reason = excluded.reason`)
       .bind(target, kind, String(reason).slice(0, 500), new Date().toISOString()).run();

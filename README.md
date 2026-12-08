@@ -51,7 +51,7 @@ Any signed-in user sees **Post as a Bluesky thread** on a published edition or b
 - Gone, withheld and blocked works are posted as text only, or left out; a stop with nothing shown keeps its heading.
 - Progress is saved in localStorage, so a failed run continues without duplicates. Threads are capped at 150 posts.
 
-OAuth: sign-in asks for everything at once (older sessions get one "Authorize" step); publishing and thread posting share one grant, `atproto repo:party.funferall.plinthy.exhibition?action=create repo:app.bsky.feed.post?action=create blob:image/*`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
+OAuth: sign-in asks for everything at once (older sessions get one "Authorize" step); publishing and thread posting share one grant, `atproto repo:party.funferall.plinthy.exhibition?action=create repo:party.funferall.plinthy.exhibition?action=update repo:app.bsky.feed.post?action=create blob:image/*`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
 
 ## Moderation
 
@@ -82,3 +82,18 @@ Bluesky sign-in on localhost uses the loopback OAuth client. The production clie
 The `plinthy.funferall.party/*` route in `wrangler.jsonc` is required. agent-harness owns `*.funferall.party/*`, and routes take precedence over custom domains.
 
 Exhibitions published under the old names (`site.chatgpt.funferall.plinthy.exhibition`, `site.chatgpt.funferall.vitrine-simcluster.exhibition`) are still read and indexed.
+
+## Open Directory and owner moderation
+
+Apply migration 0003 before deploying the directory Worker. Existing editions default to unlisted.
+The owner’s public exhibition record carries the optional top-level boolean `directoryListed`.
+Only literal true opts in. Changing this field uses an owner-authorized record update with a CID
+precondition. The edition content, record key and share link stay stable. The OAuth client now
+also declares `repo:party.funferall.plinthy.exhibition?action=update`. Older sign-ins may need
+to authorize again to change directory visibility.
+
+The owner can open `/admin.html` on the deployed site, enter the existing Worker ADMIN_TOKEN,
+paste a published exhibition link, choose the entire exhibition or a numbered stop, and hide or
+restore it. The form sends the token only to the same-origin moderation API and does not save it.
+The CLI also accepts a stop link with `?e=…&s=2` for a stop-specific block. Use a link without a
+stop parameter for an edition takedown. Cached clients and third-party previews can lag a change.
