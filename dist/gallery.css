@@ -149,3 +149,13 @@ footer .bar{flex-wrap:wrap}
 .thread-stop:first-child {border-top:0}.thread-stop .textlink {margin-left:auto}
 .thread-post {border-left:3px solid var(--line);margin-left:14px}.thread-post p {margin:0 0 2px;overflow-wrap:anywhere}
 .thread-split {padding-block:0!important;margin-left:14px;border-left:3px solid var(--line)}.thread-split .textlink {font-size:12px;opacity:.7}.thread-split .textlink:hover,.thread-split .textlink:focus-visible {opacity:1}
+/* A work's author: Bluesky avatar, display name, @handle. */
+.who {display:inline-flex;align-items:center;gap:6px;min-width:0;vertical-align:middle}
+.who-avatar {flex:none;width:18px;height:18px;border-radius:50%;object-fit:cover;background:var(--wash)}
+.who-handle {opacity:.75}
+.artcredit {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.artcredit .who-avatar {width:16px;height:16px;background:#ffffff22}
+.card-who {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.who {flex-wrap:wrap;column-gap:6px;row-gap:0}
+.who-name,.who-handle {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.card-who {column-gap:6px;row-gap:2px}
