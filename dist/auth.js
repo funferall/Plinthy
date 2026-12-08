@@ -4,8 +4,9 @@ let clientPromise;
 let session;
 let account;
 // Must stay within the scope in oauth-client-metadata.json, or Bluesky rejects sign-in (invalid_scope).
+const DIRECTORY_SCOPE='repo:'+COLLECTION+'?action=update';
 const THREAD_SCOPES = ['repo:app.bsky.feed.post?action=create','blob:image/*'];
-const SCOPE = ['atproto',PUBLISH_SCOPE,...THREAD_SCOPES].join(' ');
+const SCOPE = ['atproto',PUBLISH_SCOPE,DIRECTORY_SCOPE,...THREAD_SCOPES].join(' ');
 
 async function getClient() {
   if (!clientPromise) {
@@ -126,7 +127,7 @@ export async function threadApi() {
   };
 }
 
-export async function publishEdition(edition) {
+export async function publishEdition(edition, directoryListed=false) {
   const signedSession=session;
   if (!signedSession || !account?.handle) throw Error('Sign in with a Bluesky handle before publishing.');
   const tokens=await signedSession.getTokenInfo();
@@ -135,7 +136,7 @@ export async function publishEdition(edition) {
   }
   const rkey=await editionKey(edition);
   const sourceRefs=[...new Set(edition.stops.flatMap(stop=>stop.items.map(item=>item.sourceRef).filter(Boolean)))];
-  const record={$type:COLLECTION,edition,sourceRefs,createdAt:new Date().toISOString()};
+  const record={$type:COLLECTION,edition,sourceRefs,directoryListed,createdAt:new Date().toISOString()};
   const uri='at://'+signedSession.sub+'/'+COLLECTION+'/'+rkey;
   const result=await signedSession.fetchHandler('/xrpc/com.atproto.repo.createRecord',{
     method:'POST',headers:{'content-type':'application/json'},
@@ -148,7 +149,8 @@ export async function publishEdition(edition) {
     if (!previous?.ok) throw Error('Publication failed. Your draft is saved. Please try again.');
     const existing=await previous.json();
     if (existing.uri!==uri || await editionKey(existing.value?.edition)!==rkey) throw Error('Publication could not be confirmed.');
-    rememberEdition(signedSession.sub,rkey,existing.value);
+    if((existing.value.directoryListed===true)!==directoryListed)await setDirectoryListing(signedSession.sub,rkey,directoryListed,existing);
+    else rememberEdition(signedSession.sub,rkey,existing.value);
   } else {
     const saved=await result.json();
     if (saved.uri!==uri) throw Error('Publication could not be confirmed.');
@@ -156,6 +158,28 @@ export async function publishEdition(edition) {
   }
   announceEdition(signedSession.sub,rkey);
   return {did:signedSession.sub,rkey};
+}
+
+// The edition content and its stable link stay unchanged when its owner changes discovery.
+export async function setDirectoryListing(did,rkey,listed,existing) {
+  const active=session;
+  if(!active || active.sub!==did)throw Error('Sign in as the curator of this edition.');
+  if(!(await active.getTokenInfo()).scope.split(' ').includes(DIRECTORY_SCOPE)){
+    throw Object.assign(Error('Authorize changing directory visibility first.'),{needsGrant:true});
+  }
+  const params={repo:did,collection:COLLECTION,rkey};
+  if(!existing){
+    const read=await active.fetchHandler('/xrpc/com.atproto.repo.getRecord?'+new URLSearchParams(params));
+    if(!read.ok)throw Error('The published edition could not be read.');
+    existing=await read.json();
+  }
+  if(existing.uri!=='at://'+did+'/'+COLLECTION+'/'+rkey || !existing.cid || existing.value?.$type!==COLLECTION)throw Error('Unexpected edition.');
+  const record={...existing.value,directoryListed:listed};
+  const result=await active.fetchHandler('/xrpc/com.atproto.repo.putRecord',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({...params,record,swapRecord:existing.cid,validate:false})});
+  if(!result.ok)throw Error('Visibility could not be saved. Reopen the edition and try again.');
+  rememberEdition(did,rkey,record);
+  await announceEdition(did,rkey);
 }
 
 export async function signOut() {

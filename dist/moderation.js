@@ -10,7 +10,7 @@ export function blocklist() {
     loadedAt = Date.now();
     list = fetch('/api/blocklist', {signal:AbortSignal.timeout(5000)})
       .then(r => r.ok ? r.json() : {}).catch(() => ({}))
-      .then(d => ({dids:new Set(d.dids || []), records:new Set(d.records || []), editions:new Set(d.editions || []), drafts:new Set(d.drafts || [])}));
+      .then(d => ({dids:new Set(d.dids || []), records:new Set(d.records || []), editions:new Set(d.editions || []), drafts:new Set(d.drafts || []), stops:new Set(d.stops || [])}));
   }
   return list;
 }

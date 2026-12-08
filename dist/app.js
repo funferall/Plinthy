@@ -2,7 +2,8 @@ import {observeWalk,resetWalk,playMedia} from './walk.js';
 import {getEditionByLink,editionPath,relatedEditions} from './editions.js';
 import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
-import {editionBlocked,draftBlocked} from './moderation.js';
+import {faqPage} from './faq.js';
+import {editionBlocked,draftBlocked,blocklist} from './moderation.js';
 import {planThread,postThread,threadUrl} from './thread.js';
 import {mountCardDesigner,encodeSpec} from './cardmaker.js';
 const $=s=>document.querySelector(s);
@@ -59,17 +60,56 @@ function home(t){
  const other=built.find(v=>v!==t),leadStop=!t.publicCover&&t.stops.find(s=>stopCover(s)),picture=leadStop&&stopCover(leadStop),lead=picture&&leadStop.items[picture.work];
  main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(picture?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':'Independent exhibition')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+esc([lead.displayTitle||leadStop?.title,lead.author].filter(Boolean).join(' · '))+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
 }
-function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
-function shelf(loadMissing=true){const cards=saved.map(m=>{const t=get(m.t);const i=t?.stops.findIndex((s,k)=>stopKey(t,k)===m.s);return t&&i>=0?card(t,i):''}).join('');
- main.innerHTML='<section class="wrap page"><h1>Saved stops</h1>'+(cards?'<p class="sub">Kept on this device.</p><div class="grid shelf">'+cards+'</div>':'<div class="empty">'+icon('book')+'<p>Bookmark a stop to return to it here.</p><a class="btn fill" href="#/">Explore the exhibition</a></div>')+'</section>';
- if(loadMissing) {
-   const unknown=[...new Set(saved.map(m=>m.t).filter(id=>id.startsWith('public-')&&!get(id)))];
-   Promise.allSettled(unknown.map(async id=>{
-     const key=id.slice(7);
-     if(await editionBlocked(key)) return;
-     restorePublished(await getEditionByLink(key),key);
-   })).then(()=>{if(unknown.length && location.hash==='#/saved') shelf(false)});
+function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><section class="directory-section"><h2>Open Directory</h2><div class="directory-list" id="directory"></div><button class="btn" id="moreEditions" hidden>Show more exhibitions</button><p class="sub" id="directoryStatus" role="status"></p></section><h2>Examples and local tours</h2><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
+async function loadDirectory(){
+ const list=$('#directory'),more=$('#moreEditions'),status=$('#directoryStatus');let next=null;
+ async function load(){
+   more.disabled=true;status.textContent='Loading exhibitions…';
+   try{
+     const res=await fetch('/api/directory?'+new URLSearchParams(next||{}));
+     if(!res.ok)throw Error();
+     const data=await res.json();
+     for(const row of data.editions){
+       const a=document.createElement('a'),title=document.createElement('strong'),date=document.createElement('small');
+       a.href=editionPath(row.did,row.rkey);title.textContent=row.title;
+       date.textContent=new Date(row.created_at).toLocaleDateString();a.append(title,date);list.append(a);
+     }
+     next=data.next;more.hidden=!next;more.textContent='Show more exhibitions';
+     status.textContent=list.children.length?'':'No exhibitions have been listed yet.';
+   }catch{more.hidden=false;more.textContent='Retry';status.textContent='The public directory could not be loaded.'}
+   finally{more.disabled=false}
  }
+ more.onclick=load;await load();
+}
+const directoryChoice=listed=>'<label class="directory-choice"><input type="checkbox" id="directoryListed" '+(listed?'checked':'')+'> List in the Open Directory</label><p class="sub">On: anyone browsing Plinthy can discover this edition. Off: the edition stays public on AT Protocol and anyone with its link can open it.</p>';
+function listingControl(){
+ const t=current, own=!!(t?.editionKey && t.editionKey.split('~')[0]===signedDid && t.listable);
+ $('#listingSettings').hidden=!own;
+}
+async function saveVisibility(){
+ const t=current,listed=$('#directoryListed').checked,button=$('[data-do="saveVisibility"]'),status=$('#listingStatus');
+ button.disabled=true;
+ try{await (await auth()).setDirectoryListing(...t.editionKey.split('~'),listed);t.listed=listed;dialog.close();notify('Directory preference saved. The index will refresh shortly.')}
+ catch(error){status.textContent=error.message;button.disabled=false;if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Authorize directory changes'}}
+}
+async function shelf(){
+ const publicIds=[...new Set(saved.map(m=>m.t).filter(id=>id.startsWith('public-')))];
+ const visible=new Set();
+ await Promise.allSettled(publicIds.map(async id=>{
+   const key=id.slice(7);
+   if(await editionBlocked(key)){publicEditions.delete(key);return}
+   const t=publicEditions.get(key);
+   if(t)redactStops(t,key,await blocklist());
+   else await restorePublished(await getEditionByLink(key),key);
+   visible.add(id);
+ }));
+ if(location.hash!=='#/saved')return;
+ const cards=saved.map(m=>{
+   if(m.t.startsWith('public-')&&!visible.has(m.t))return '';
+   const t=get(m.t),i=t?.stops.findIndex((s,k)=>stopKey(t,k)===m.s);
+   return t&&i>=0?card(t,i):'';
+ }).join('');
+ main.innerHTML='<section class="wrap page"><h1>Saved stops</h1>'+(cards?'<p class="sub">Kept on this device.</p><div class="grid shelf">'+cards+'</div>':'<div class="empty">'+icon('book')+'<p>Bookmark a stop to return to it here.</p><a class="btn fill" href="#/">Explore the exhibition</a></div>')+'</section>';
 }
 function images(a){const pics=[{image:a.image,alt:a.alt},...(a.relatedImages||[]),...(a.images||[]).map(i=>({image:i.url||i.image,alt:i.alt}))];return pics.filter((p,i)=>safe(p.image)&&pics.findIndex(v=>v.image===p.image)===i)}
 function artButton(p){return '<button class="art" data-do="enlarge" data-src="'+esc(p.image)+'" data-alt="'+esc(p.alt||'Artwork')+'" aria-label="Enlarge artwork">'+pic(p.image,p.alt)+'<span class="enlarge">'+icon('expand')+'</span></button>'}
@@ -387,8 +427,10 @@ let editTarget;
 function openEditor(t, i, j, copy) {
  let editable = t;
  if (copy) {
+  const stops=t.stops.filter(s=>!s.blockedOnSite);
+  i=Math.max(0,stops.indexOf(t.stops[i]));
   editable = {...blank(),title:t.title+' — annotated edition',description:t.description,
-   stops:t.stops.map((s,index)=>({...s,id:crypto.randomUUID(),items:s.items.map(a=>({...a}))}))};
+   stops:stops.map(s=>({...s,id:crypto.randomUUID(),items:s.items.map(a=>({...a}))}))};
  }
  persist(editable);
  editTarget = {i,j};
@@ -451,6 +493,10 @@ async function threadPreview(){
  if(!target){notify('Publish the exhibition first.');return}
  const account=(await auth()).currentAccount();
  if(!account?.handle){openAccount();const info=$('#authStatus');if(info)info.textContent='Sign in to post this exhibition as a thread.';return}
+ if(!target.key.startsWith('x:')){
+  if(await editionBlocked(target.key)){notify('This exhibition is unavailable on Plinthy.');return}
+  target.t=await restorePublished(await getEditionByLink(target.key),target.key);
+ }
  const cardKey=target.key;
  target.key=account.did+'|'+target.key;
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
@@ -504,6 +550,7 @@ async function showPublication() {
   }
   const previous=publishingTour.published;
   modal('Publish edition','<p class="sub">Publish a public copy to @'+esc(account.handle)+'’s ATProto repository. Future draft edits stay local until you publish again.</p>'
+    +directoryChoice(false)
     +(previous?'<p class="links">'+'<a class="textlink" href="'+esc(editionPath(previous.did,previous.rkey))+'">Latest published edition</a>'+'</p>':'')
     +'<div class="actions"><button class="btn fill" data-do="publishConfirm">Publish to ATProto</button></div><p class="error" id="publishStatus" role="status"></p>');
 }
@@ -522,7 +569,7 @@ async function publishCurrent() {
     if (safe(image)) edition.cover=new URL(image,location.origin+'/').href;
     // ATProto DAG-CBOR records only accept JSON-compatible values.
     const record=JSON.parse(JSON.stringify(edition));
-    const published=await (await auth()).publishEdition(record);
+    const published=await (await auth()).publishEdition(record,$('#directoryListed').checked);
     t.published=published;
     persist(t);
     const url=new URL(editionPath(published.did,published.rkey),location.origin).href;
@@ -578,15 +625,25 @@ async function downloadCover(t) {
   },'image/jpeg',.88);
 }
 
-function restorePublished(record,key) {
+async function restorePublished(record,key) {
+  const blocks=await blocklist();
   const t=restore(encode(record.edition));
   t.id='public-'+key;
   t.editionKey=key;
   const coverUrl = safe(record.edition.cover);
   // Covers are only shown from Bluesky's own media hosts, where moderation labels apply.
   t.publicCover = coverUrl.startsWith('https://cdn.bsky.app/') || coverUrl.startsWith('https://video.bsky.app/') ? coverUrl : '';
+  t.listed=record.directoryListed===true;t.listable=record.$type==='party.funferall.plinthy.exhibition';
+  redactStops(t,key,blocks);
   publicEditions.set(key,t);
   return t;
+}
+function redactStops(t,key,blocks){
+  t.stops=t.stops.map((stop,i)=>{
+    if(!blocks.stops.has(key+'/'+(i+1)))return stop;
+    t.publicCover='';
+    return {blockedOnSite:true,title:'Unavailable stop',note:'This stop has been removed from Plinthy.',items:[{sourceStatus:'removed',title:'Unavailable work',url:''}]};
+  });
 }
 let routeGeneration=0;
 
@@ -608,13 +665,14 @@ async function route() {
   const changed=pageKey!==last;
   if(changed)comp=false;
   last=pageKey;
-  current=null;
+  current=null;listingControl();
   count();
   for(const a of document.querySelectorAll('[data-nav]')) {
     a.classList.toggle('active',a.dataset.nav===(['exhibitions','saved','studio'].includes(view) ? view : 'view'));
   }
   if(view==='studio') studio();
-  else if(view==='exhibitions') catalog();
+  else if(view==='exhibitions'){catalog();loadDirectory()}
+  else if(view==='faq')main.innerHTML=faqPage();
   else if(view==='saved') shelf();
   else if(!view||['tour','open','edition'].includes(view)) {
     let refresh=false,t;
@@ -624,11 +682,12 @@ async function route() {
         if(await editionBlocked(id)){if(generation===routeGeneration)missing(BLOCKED);return}
         if(generation!==routeGeneration)return;
         t=publicEditions.get(id);
+        if(t)redactStops(t,id,await blocklist());
         if(!t) {
           main.innerHTML='<div class="wrap page"><p role="status">Opening published edition…</p></div>';
           const record=await getEditionByLink(id);
           if(generation!==routeGeneration)return;
-          t=restorePublished(record,id);
+          t=await restorePublished(record,id);if(generation!==routeGeneration)return;
           refresh=true;
         }
       } catch {
@@ -644,8 +703,9 @@ async function route() {
       }
       t=shared;
     } else t=view ? get(encodedId) : built[0];
+    if(generation!==routeGeneration)return;
     if(!t?.stops.length){missing();return}
-    current=t;
+    current=t;listingControl();
     if(isWalk) {
       const i=Math.min(t.stops.length-1,Math.max(0,Number(stopOrItem||1)-1))||0;
       const j=workIndex && t.stops[i]?.items[+workIndex-1] ? +workIndex-1 : undefined;
@@ -659,12 +719,14 @@ async function route() {
     }
     if(refresh&&!isWalk)enrich(t,t.stops,false);
   } else missing();
-  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':'Exhibitions')+' · Plinthy';
+  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':view==='faq'?'Frequently asked questions':'Exhibitions')+' · Plinthy';
   if(changed&&!isWalk){window.scrollTo(0,0);main.focus({preventScroll:true})}
   if(view==='studio')focusEditor();
 }
 document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDefault();main.focus();main.scrollIntoView();return}const b=e.target.closest('[data-do]');if(!b){if(e.target===dialog)dialog.close();return}const i=Number(b.dataset.i),act=b.dataset.do;
  switch(act){
+ case 'listingSettings':modal('Directory visibility',directoryChoice(current.listed)+'<p class="error" role="status" id="listingStatus"></p><button class="btn fill" data-do="saveVisibility">Save visibility</button>');break;
+ case 'saveVisibility':saveVisibility();break;
  case 'settings':showSettings();break;
  case 'intakeAdd':chainAdd($('#intakeLinks'));break;
  case 'pickCover':showCoverPicker(i);break;
@@ -793,7 +855,7 @@ function scheduleSuggestions(field) {
 document.addEventListener('plinthy-account', event => {
  const button = $('#account');
  signedHandle = event.detail?.handle || '';
- signedDid = event.detail?.did || '';
+ signedDid = event.detail?.did || '';listingControl();
  if (current?.editionKey && $('.hero')) home(current);
  button.textContent = signedHandle ? '@'+signedHandle : event.detail ? 'Bluesky account' : 'Bluesky sign-in';
  if (event.detail) button.dataset.signed = 'true';

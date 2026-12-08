@@ -1,8 +1,8 @@
 import {COLLECTIONS, DID, RKEY, SUBJECT, UA, findEdition} from './atproto.js';
-import {refresh, syncJetstream, reconcile, backlinks, getState} from './indexer.js';
+import {refresh, syncJetstream, reconcile, directory, backlinks, getState} from './indexer.js';
 import {renderCard, leadImage} from './og.js';
 import {parseSpec, resolveSpec} from './cards.js';
-import {blocks, publicBlocklist, editionBlocked, admin} from './moderation.js';
+import {blocks, publicBlocklist, editionBlocked, curatorHidden, admin} from './moderation.js';
 
 const DAILY = '17 4 * * *';
 const CARD_VERSION = '1';
@@ -62,6 +62,7 @@ async function page(request, env, ctx, url) {
   // Blocked exhibitions get the generic page tags: no title, description or card on this domain.
   if (key && await editionBlocked(env, found.did, found.rkey)) return res;
   const stopIndex = stopParam(url, found.value.edition);
+  if(key && stopIndex!==undefined && (await blocks(env)).stop.has(key+'/'+(stopIndex+1)))return res;
   const info = describe(found, stopIndex);
   // Share tags need absolute https URLs; wrangler dev reports the custom domain as http.
   const site = url.hostname === 'plinthy.funferall.party' ? 'https://plinthy.funferall.party' : url.origin;
@@ -93,13 +94,22 @@ async function card(request, env, ctx, url) {
   const edition = /^\/og\/e\/(did:[a-z]+:[a-zA-Z0-9.:%-]+)~([a-zA-Z0-9._-]{1,120})\.png$/.exec(decodeURIComponent(url.pathname));
   if (edition && await editionBlocked(env, edition[1], edition[2])) return new Response('Not found', {status:404});
   const cacheKey = new Request(url.href);
-  const hit = await caches.default.match(cacheKey);
+  const blocked=await blocks(env);
+  const key=edition && edition[1]+'~'+edition[2];
+  const restricted=key && [...blocked.stop].some(target=>target.startsWith(key+'/'));
+  if(restricted && blocked.stop.has(key+'/'+Number(url.searchParams.get('s'))))return new Response('Not found',{status:404});
+  const hit = !restricted && await caches.default.match(cacheKey);
   if (hit) return hit;
   // ?c= is a designed card (worker/cards.js); ?plain=1 is the text-only card.
   const spec = url.searchParams.has('plain') ? {layout:'text', images:[]} : parseSpec(url.searchParams.get('c'));
   const plain = spec?.layout === 'text';
   // The designed card for a whole exhibition, or the automatic one.
   const render = async (found, stopIndex) => {
+    if(restricted){
+      const edition={...found.value.edition,cover:'',stops:found.value.edition.stops.map((s,i)=>
+        blocked.stop.has(key+'/'+(i+1))?{title:'Unavailable stop',items:[]}:s)};
+      found={...found,value:{...found.value,edition}};
+    }
     const info = describe(found, stopIndex);
     if (spec && stopIndex === undefined && !plain) {
       const {images, quote} = await resolveSpec(found.value.edition, spec, await blocks(env));
@@ -124,9 +134,9 @@ async function card(request, env, ctx, url) {
   }
   const headers = new Headers(res.headers);
   headers.set('content-type', 'image/png');
-  headers.set('cache-control', 'public, max-age=21600');
+  headers.set('cache-control', edition ? 'public, max-age=60' : 'public, max-age=21600');
   const response = new Response(res.body, {status:res.status, headers});
-  if (response.ok) ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+  if (response.ok && !restricted) ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
   return response;
 }
 
@@ -165,6 +175,12 @@ async function notify(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/directory') {
+      const page=await directory(env,url.searchParams.get('before'),url.searchParams.get('uri'));
+      const dids=[...new Set(page.editions.map(e=>e.did))];
+      const hidden=new Set((await Promise.all(dids.map(async did=>await curatorHidden(did)?did:null))).filter(Boolean));
+      return json({...page,editions:page.editions.filter(e=>!hidden.has(e.did))});
+    }
     if (url.pathname === '/api/backlinks') {
       const subject = url.searchParams.get('subject') || '';
       if (!SUBJECT.test(subject) || subject.length > 600) return json({error:'Expected an at:// URI with a DID'}, 400);

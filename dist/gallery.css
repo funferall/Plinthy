@@ -95,3 +95,13 @@ footer {background:var(--surface);padding-block:30px}
 .suggestion-photo img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .suggestion-name {display:grid;min-width:0;text-align:left;line-height:1.35}
 .suggestion-name strong,.suggestion-name .sub {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.faq details {max-width:78ch;padding:18px 0;border-bottom:1px solid var(--line)}
+.faq>.sub {margin:12px 0 26px}.faq summary {cursor:pointer;font-weight:600}
+.faq details p {margin:12px 0 3px;line-height:1.7}.directory-choice {display:flex;align-items:center;gap:12px;font-weight:600;margin:20px 0 6px}
+.directory-choice input {width:20px;height:20px;margin:0;accent-color:var(--rust)}.directory-list {margin:20px 0}
+.directory-list a {display:block;padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.directory-list strong {display:block;font:26px var(--display)}.directory-list small {color:var(--muted)}
+.directory-section {margin-bottom:32px}.directory-section h2 {font:32px var(--display)}
+footer .bar{flex-wrap:wrap}
+[hidden]{display:none!important}
+#moderate{max-width:640px;margin:24px 0}
