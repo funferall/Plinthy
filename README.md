@@ -10,7 +10,7 @@ Plinthy has no server code and no database. Every page is a static file. Exhibit
 - `dist/`: the whole site. There's no build step.
   - `atproto.js` reads identity from plc.directory / did:web and records from each owner's PDS.
   - `editions.js` reads and caches published editions, by `did~rkey`.
-  - `discovery.js` handles "Also exhibited in", the Open Directory and My exhibits (see below).
+  - `discovery.js` handles "Also exhibited in", the Gallery and My exhibits (see below).
   - `card.js` draws 1200×630 exhibition cards in the browser (satori, then a canvas). `cardmaker.js` is the card designer.
   - `vendor/satori.mjs` is satori bundled for the browser (`npm run vendor:satori` rebuilds it and `vendor/satori-NOTICES.txt`).
   - `examples/*.json` are bundled example tours, stored as full `party.funferall.plinthy.exhibition` records.
@@ -23,9 +23,9 @@ Nothing from source posts is stored. If an author deletes a post, the exhibition
 
 - **Shared edition links** (`?e=did~rkey`) resolve the curator's DID and read the record from their PDS. They don't depend on any index.
 - **Also exhibited in:** Plinthy asks [Constellation](https://constellation.microcosm.blue) (microcosm.blue's public backlink index) which exhibition records link to the work through `.sourceRefs[]`. It then reads each one from its owner's PDS, confirms the work is still in it, and links to the stop that holds it.
-- **Open Directory:** an edition is listed when its record's `directory` field is `https://plinthy.funferall.party/directory`. The link is the consent: Constellation indexes it, and any app can write the same field. Plinthy asks Constellation for records linking there through `.directory`. It reads each record from its PDS and shows it only if it still carries the link, because a backlink index can lag behind an opt-out, an edit or a deletion.
+- **Gallery** (formerly the Open Directory): an edition is listed when its record's `directory` field is `https://plinthy.funferall.party/directory`. The link is the consent: Constellation indexes it, and any app can write the same field. Plinthy asks Constellation for records linking there through `.directory`. It reads each record from its PDS and shows it only if it still carries the link, because a backlink index can lag behind an opt-out, an edit or a deletion.
 - **Fallback:** if Constellation fails, Plinthy lists the repos that hold exhibition records from the relay (`com.atproto.sync.listReposByCollection` on `relay1.us-east.bsky.network`). It then reads them with `listRecords` from each PDS in the browser, for at most 300 repos, cached for five minutes.
-- **My exhibits** (`#/mine`) lists the signed-in curator's editions from their own repo, in all three collections. From there they can list an edition in the directory, take it out, or delete it. Deleting uses `deleteRecord` with the CID the curator saw as `swapRecord`. It also clears bookmarks and drafts' "latest published edition" links that point to the deleted edition.
+- **My exhibits** (`#/mine`) lists the signed-in curator's editions from their own repo, in all three collections. From there they can list an edition in the Gallery, take it out, or delete it. Deleting uses `deleteRecord` with the CID the curator saw as `swapRecord`. It also clears bookmarks and drafts' "latest published edition" links that point to the deleted edition.
 
 Exhibitions published under the old names (`site.chatgpt.funferall.plinthy.exhibition`, `site.chatgpt.funferall.vitrine-simcluster.exhibition`) are still read, found and deletable. Only `party.funferall.plinthy.exhibition` editions can be listed.
 

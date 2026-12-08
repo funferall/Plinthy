@@ -70,7 +70,7 @@ function home(t){
  const other=built.find(v=>v!==t),leadStop=!t.publicCover&&t.stops.find(s=>stopCover(s)),picture=leadStop&&stopCover(leadStop),lead=picture&&leadStop.items[picture.work];
  main.innerHTML='<section class="hero">'+(cover(t)?'<img class="heroart" src="'+esc(cover(t))+'" alt="'+esc(picture?.alt||t.title)+'">':'')+'<div class="hero-inner"><div class="label">'+(t.example?'Example exhibition':t.editionKey?'Published exhibition':locals.includes(t)?'Your tour · '+tourStatus(t).label:'Shared draft')+'</div><h1>'+esc(t.title)+'</h1><p>'+esc(desc(t)||'A guided collection from the open social web.')+'</p><div class="actions"><a class="btn entry" href="'+walkLink(t)+'">'+icon('play')+'Enter exhibition</a><button class="btn ghost" data-do="index">'+icon('list')+'Tour index</button></div></div>'+(lead?'<div class="artcredit">'+[esc(lead.displayTitle||leadStop?.title||''),who(lead)||esc(lead.author||'')].filter(Boolean).join(' · ')+'</div>':'')+'</section><div class="strip"><div class="wrap row"><div class="byline meta"><span>Curated by '+esc(t.curator)+'</span><span>'+esc(date(t.date))+'</span><span>'+t.stops.length+' stops</span></div><button class="textlink" data-do="share">'+icon('share')+' Share tour</button>'+(t.editionKey||built.includes(t)?'<button class="textlink" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div></div><section class="wrap section"><div class="section-header row"><h2>Exhibition stops</h2>'+layoutSwitch()+'</div><div class="grid '+(layout==='list'?'list':'')+'">'+t.stops.map((_,i)=>card(t,i)).join('')+'</div>'+(other?'<div class="also"><a href="'+link(other)+'">'+pic(cover(other))+'<div><div class="meta muted">Also on view</div><strong>'+esc(tourTitle(other))+'</strong></div></a></div>':'')+'</section>';
 }
-function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><section class="directory-section"><h2>Open Directory</h2><div class="directory-list" id="directory"></div><button class="btn" id="moreEditions" hidden>Show more exhibitions</button><p class="sub" id="directoryStatus" role="status"></p></section><h2>Examples and your tours</h2><p class="sub">Your tours are kept in this browser. Drafts stay here until you publish them.</p><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+(built.includes(t)?'<span class="tour-badge" data-kind="example">Example</span>':statusBadge(t))+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
+function catalog(){main.innerHTML='<section class="wrap page"><h1>Exhibitions</h1><section class="directory-section"><h2>Gallery</h2><div class="directory-list" id="directory"></div><button class="btn" id="moreEditions" hidden>Show more exhibitions</button><p class="sub" id="directoryStatus" role="status"></p></section><h2>Examples and your tours</h2><p class="sub">Your tours are kept in this browser. Drafts stay here until you publish them.</p><div class="catalog">'+[...built,...locals.filter(t=>t.stops.length)].map(t=>'<a class="catalog-card" href="'+link(t)+'"><div class="catalog-img">'+(pic(cover(t))||'<div class="sampletext">'+esc(t.title)+'</div>')+'</div><span class="meta">'+(built.includes(t)?'<span class="tour-badge" data-kind="example">Example</span>':statusBadge(t))+t.stops.length+' stops · '+esc(t.curator)+'</span><h2>'+esc(tourTitle(t))+'</h2><p class="sub">'+esc(desc(t))+'</p></a>').join('')+'</div></section>'}
 async function loadDirectory(){
  const list=$('#directory'),more=$('#moreEditions'),status=$('#directoryStatus');let next=null;
  async function load(){
@@ -86,12 +86,12 @@ async function loadDirectory(){
      }
      next=data.next;more.hidden=!next;more.textContent='Show more exhibitions';
      status.textContent=list.children.length?'':'No exhibitions have been listed yet.';
-   }catch{more.hidden=false;more.textContent='Retry';status.textContent='The public directory could not be loaded.'}
+   }catch{more.hidden=false;more.textContent='Retry';status.textContent='The Gallery could not be loaded.'}
    finally{more.disabled=false}
  }
  more.onclick=load;await load();
 }
-const directoryChoice=listed=>'<label class="directory-choice"><input type="checkbox" id="directoryListed" '+(listed?'checked':'')+'> List in the Open Directory</label><p class="sub">On: anyone browsing Plinthy can discover this edition. Off: the edition stays public on AT Protocol and anyone with its link can open it.</p>';
+const directoryChoice=listed=>'<label class="directory-choice"><input type="checkbox" id="directoryListed" '+(listed?'checked':'')+'> List in the Gallery</label><p class="sub">On: anyone browsing Plinthy can discover this edition. Off: the edition stays public on AT Protocol and anyone with its link can open it.</p>';
 function listingControl(){
  const t=current, own=!!(t?.editionKey && t.editionKey.split('~')[0]===signedDid && t.listable);
  $('#listingSettings').hidden=!own;
@@ -99,8 +99,8 @@ function listingControl(){
 async function saveVisibility(){
  const t=current,listed=$('#directoryListed').checked,button=$('[data-do="saveVisibility"]'),status=$('#listingStatus');
  button.disabled=true;
- try{await (await auth()).setDirectoryListing(...t.editionKey.split('~'),listed);t.listed=listed;dialog.close();notify(listed?'Listed. It can take a minute to appear in the directory.':'Taken out of the directory.')}
- catch(error){status.textContent=error.message;button.disabled=false;if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Authorize directory changes'}}
+ try{await (await auth()).setDirectoryListing(...t.editionKey.split('~'),listed);t.listed=listed;dialog.close();notify(listed?'Listed. It can take a minute to appear in the Gallery.':'Taken out of the Gallery.')}
+ catch(error){status.textContent=error.message;button.disabled=false;if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Authorize Gallery changes'}}
 }
 async function shelf(){
  const publicIds=[...new Set(saved.map(m=>m.t).filter(id=>id.startsWith('public-')))];
@@ -777,9 +777,9 @@ function renderMine(){
   const current=r.collection===COLLECTION,listed=listedIn(r.value);
   return '<article class="mine-row" data-n="'+n+'"><div class="mine-text"><h2><a href="'+esc(editionPath(r.did,r.rkey))+'">'+esc(String(e.title||'Untitled exhibition').slice(0,140))+'</a></h2>'
    +'<p class="meta">'+[isNaN(when)?'':when.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}),stops+(stops===1?' stop':' stops'),
-     current?(listed?'Listed in the Open Directory':'Unlisted'):'Published under Plinthy’s old name'].filter(Boolean).map(esc).join(' · ')+'</p></div>'
+     current?(listed?'Listed in the Gallery':'Unlisted'):'Published under Plinthy’s old name'].filter(Boolean).map(esc).join(' · ')+'</p></div>'
    +'<div class="actions mine-actions">'
-   +(current?'<button class="btn" data-do="mineListing" data-n="'+n+'">'+(listed?'Take out of directory':'List in directory')+'</button>':'')
+   +(current?'<button class="btn" data-do="mineListing" data-n="'+n+'">'+(listed?'Take out of Gallery':'List in Gallery')+'</button>':'')
    +'<button class="btn danger" data-do="mineDelete" data-n="'+n+'">Delete</button></div>'
    +'<p class="error" role="status"></p></article>';
  }).join('');
@@ -802,10 +802,10 @@ async function mineListing(b){
   const saved=await (await auth()).setDirectoryListing(row.did,row.rkey,listed,{uri:'at://'+row.did+'/'+row.collection+'/'+row.rkey,cid:row.cid,value:row.value});
   Object.assign(row,saved);
   const t=publicEditions.get(mineKey(row));if(t)t.listed=listed;
-  renderMine();notify(listed?'Listed. It can take a minute to appear in the directory.':'Taken out of the directory.');
+  renderMine();notify(listed?'Listed. It can take a minute to appear in the Gallery.':'Taken out of the Gallery.');
  }catch(error){
   status.textContent=error.message;b.disabled=false;
-  if(error.needsGrant){b.dataset.do='enablePublishing';b.textContent='Authorize directory changes'}
+  if(error.needsGrant){b.dataset.do='enablePublishing';b.textContent='Authorize Gallery changes'}
  }
 }
 function mineDeleteAsk(b){
@@ -915,7 +915,7 @@ async function route() {
 }
 document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDefault();main.focus();main.scrollIntoView();return}const b=e.target.closest('[data-do]');if(!b){if(e.target===dialog)dialog.close();return}const i=Number(b.dataset.i),act=b.dataset.do;
  switch(act){
- case 'listingSettings':modal('Directory visibility',directoryChoice(current.listed)+'<p class="error" role="status" id="listingStatus"></p><button class="btn fill" data-do="saveVisibility">Save visibility</button>');break;
+ case 'listingSettings':modal('Gallery visibility',directoryChoice(current.listed)+'<p class="error" role="status" id="listingStatus"></p><button class="btn fill" data-do="saveVisibility">Save visibility</button>');break;
  case 'saveVisibility':saveVisibility();break;
  case 'settings':showSettings();break;
  case 'intakeAdd':chainAdd($('#intakeLinks'));break;

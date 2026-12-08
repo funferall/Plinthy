@@ -159,3 +159,6 @@ footer .bar{flex-wrap:wrap}
 .who {flex-wrap:wrap;column-gap:6px;row-gap:0}
 .who-name,.who-handle {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .card-who {column-gap:6px;row-gap:2px}
+/* Signed in: the account pill is filled in. */
+header .account[data-signed] {background:var(--accent-wash);border-color:color-mix(in srgb,var(--rust) 55%,transparent);color:var(--ink)}
+header .account[data-signed]:hover {background:color-mix(in srgb,var(--accent-wash) 80%,var(--rust))}
