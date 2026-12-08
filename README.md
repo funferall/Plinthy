@@ -66,7 +66,7 @@ OAuth: sign-in asks for everything at once (older sessions get one "Authorize" s
 
 Plinthy keeps no blocklist of its own.
 - **Bluesky labels:** posts or accounts labelled porn, sexual, nudity, graphic-media, `!hide`, `!warn` or `!no-unauthenticated` are not displayed, and neither are quoted posts with those labels. Curators whose accounts Bluesky has taken down or hidden have their exhibitions hidden.
-- **Only Bluesky-hosted media is shown inline.** Images and video from arbitrary web addresses, link-preview images from web pages, and exhibition covers outside `cdn.bsky.app` / `video.bsky.app` are shown as links instead.
+- **Only AT Protocol media is shown inline:** Bluesky posts' images and video (`cdn.bsky.app` / `video.bsky.app`) and image blobs of other records read from their author's PDS (`com.atproto.sync.getBlob`). Images and video from arbitrary web addresses, link-preview images from web pages, and exhibition covers outside `cdn.bsky.app` / `video.bsky.app` are shown as links instead.
 
 ## Develop and deploy
 
