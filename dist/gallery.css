@@ -113,3 +113,6 @@ footer .bar{flex-wrap:wrap}
 .mine-actions {display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin:0}
 .btn.danger {color:var(--rust);border-color:currentColor}
 @media(max-width:720px){.mine-row {grid-template-columns:1fr}.mine-actions {justify-content:flex-start}}
+.mine-draft {display:flex;gap:8px;align-items:center;flex-basis:100%;justify-content:flex-end}.mine-draft input {accent-color:var(--rust)}
+.title-row .actions {display:flex;gap:10px;flex-wrap:wrap}
+@media(max-width:720px){.mine-draft {justify-content:flex-start}}

@@ -268,7 +268,7 @@ function itemFields(item, stopIndex, itemIndex) {
 }
 function sequence(){const t=draft;$('#total').textContent=t.stops.length+' stops';$('#sequence').innerHTML=t.stops.map((s,i)=>'<details class="entryrow" data-stop-index="'+i+'"><summary>'+pad(i+1)+' &nbsp; '+esc(s.title)+'</summary><label class="field">Stop title<input data-stop="title" data-i="'+i+'" value="'+esc(s.title)+'" maxlength="140"></label><label class="field">Curator note<textarea data-stop="note" data-i="'+i+'" maxlength="800">'+esc(s.note)+'</textarea></label>'+layoutControl(s,i)+'<div class="item-editors">'+s.items.map((a,j)=>itemFields(a,i,j)).join('')+'</div><div class="actions">'+['up','down','remove'].map(k=>'<button class="btn" data-do="'+k+'" data-i="'+i+'" '+((k==='up'&&!i)||(k==='down'&&i===t.stops.length-1)?'disabled':'')+'>'+({up:'Move up',down:'Move down',remove:'Remove'}[k])+'</button>').join('')+'</div></details>').join('')||'<p class="sub">Notes, labels and layout for each stop appear here.</p>';$('#draftActions').innerHTML=t.stops.length?'<div class="actions"><a class="btn fill" href="'+walkLink(t)+'">Preview tour</a><button class="btn" data-do="shareDraft">Share draft</button><button class="btn" data-do="publish">Publish edition</button>'+(t.published?'<button class="btn" data-do="threadPreview">Post as a Bluesky thread</button>':'')+'</div><p class="sub">Draft saved on this device.</p>':'';chain()}
 function studio(){draft=locals.find(t=>t.id===read('currentDraft',''))||locals.at(-1)||blank();const t=draft;
- main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><button class="btn" data-do="new">New tour</button></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="intakeBox"></div><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
+ main.innerHTML='<section class="wrap page"><div class="row title-row"><h1>Curator studio</h1><div class="actions">'+(locals.includes(t)?'<button class="btn danger" data-do="deleteDraft">Delete tour</button>':'')+'<button class="btn" data-do="new">New tour</button></div></div><p class="muted">Arrange posts, articles, and other records into a guided exhibition.</p><div class="editor"><div>'+(locals.length?'<label class="field">Your tours<select id="choose">'+locals.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===t.id?'selected':'')+'>'+esc(v.title)+'</option>').join('')+'</select></label>':'')+['title','curator','description'].map((k,i)=>'<label class="field">'+['Exhibition title','Curated by','Introduction'][i]+'<input data-field="'+k+'" maxlength="'+(k==='description'?350:140)+'" value="'+esc(t[k])+'"></label>').join('')+'<section class="chain-wrap" aria-labelledby="chainHeading"><div class="row"><h2 id="chainHeading">Stops and links</h2><button class="textlink" data-do="example">Try example links</button></div><p class="sub">Paste a Bluesky post, Standard.site article, at:// URI or web page. A stop can hold several works; the next stop appears once this one has a link.</p><div id="intakeBox"></div><div id="chain"></div></section></div><aside class="panel"><div class="row"><h2>Stop details</h2><span class="meta" id="total"></span></div><div id="sequence"></div><div id="draftActions"></div></aside></div></section>';sequence();
 }
 const exampleStops=[['https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpp57sv6k2k','https://bsky.app/profile/did:plc:7zre4plmd5jllccww575j6sb/post/3mmpbyhiejk2k'],['at://did:plc:revjuqmkvrw6fnkxppqtszpv/site.standard.document/3mbfqhezge25u']];
 async function enrich(t,stops,isLocal){for(const s of stops){await Promise.all(s.items.map(async a=>{if(a.input)Object.assign(a,await resolveItem(a.input))}));if(s.autoTitle){s.title=s.items[0].title||s.title;delete s.autoTitle}if(isLocal)write('tours',locals);if(t===current&&!dialog.open){if($('.reader'))reader(t,stopNo,recordNo);else if($('.hero'))home(t)}if($('#sequence')&&draft===t&&!$('#sequence details[open]'))sequence()}}
@@ -648,6 +648,15 @@ function renderMine(){
    +'<p class="error" role="status"></p></article>';
  }).join('');
 }
+// Removes local drafts (and their bookmarks) from this browser.
+function removeDrafts(ids){
+ if(!ids.length)return;
+ locals=locals.filter(t=>!ids.includes(t.id));write('tours',locals);
+ saved=saved.filter(m=>!ids.includes(m.t));write('saved',saved);count();
+ if(ids.includes(read('currentDraft','')))write('currentDraft',locals.at(-1)?.id||'');
+}
+// Drafts on this device that were published as this edition.
+const draftsOf=row=>locals.filter(t=>t.published?.did===row.did&&t.published.rkey===row.rkey);
 function mineRow(b){const n=Number(b.dataset.n);return {row:mineRows[n],el:b.closest('.mine-row')}}
 async function mineListing(b){
  const {row,el}=mineRow(b);if(!row)return;
@@ -665,7 +674,9 @@ async function mineListing(b){
 }
 function mineDeleteAsk(b){
  const {row,el}=mineRow(b);if(!row)return;
+ const drafts=draftsOf(row);
  el.querySelector('.mine-actions').innerHTML='<span class="sub">Delete this edition from your repository? Its links will stop working.</span>'
+  +(drafts.length?'<label class="sub mine-draft"><input type="checkbox" class="alsoDraft" checked> Also delete its tour from Curator studio on this device</label>':'')
   +'<button class="btn danger" data-do="mineDeleteConfirm" data-n="'+b.dataset.n+'">Delete edition</button><button class="btn" data-do="mineCancel">Keep it</button>';
  el.querySelector('[data-do="mineDeleteConfirm"]').focus();
 }
@@ -677,11 +688,12 @@ async function mineDelete(b){
   await (await auth()).deleteEdition(row.collection,row.rkey,row.cid);
   const key=mineKey(row);
   publicEditions.delete(key);
-  // Bookmarks and drafts that point at the deleted edition.
+  // Bookmarks and drafts that point at the deleted edition: drafts are deleted too if the curator
+  // chose that, otherwise they just stop linking to it.
   saved=saved.filter(m=>m.t!=='public-'+key);write('saved',saved);count();
-  let changed=false;
-  for(const t of locals)if(t.published?.did===row.did&&t.published.rkey===row.rkey){delete t.published;changed=true}
-  if(changed)write('tours',locals);
+  const drafts=draftsOf(row);
+  if(el.querySelector('.alsoDraft')?.checked)removeDrafts(drafts.map(t=>t.id));
+  else if(drafts.length){for(const t of drafts)delete t.published;write('tours',locals)}
   mineRows=mineRows.filter(r=>r!==row);renderMine();notify('Edition deleted.');
  }catch(error){
   status.textContent=error.message;b.disabled=false;
@@ -806,6 +818,10 @@ document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDef
  case 'copy':$('#shareurl').select();navigator.clipboard?.writeText($('#shareurl').value).then(()=>notify('Link copied')).catch(()=>notify('Select the link and copy it.'));break;
  case 'editTour':case 'copyTour':openEditor(current,i,+b.dataset.j,act==='copyTour');break;
  case 'new':persist(blank());studio();$('[data-field="title"]').select();break;
+ case 'deleteDraft':modal('Delete this tour?','<p class="sub">“'+esc(draft.title||'Untitled exhibition')+'” and its saved stops will be removed from this browser.'
+   +(draft.published?' Its published edition stays online; delete that from <a class="textlink" href="#/mine" data-do="close">My exhibits</a>.':'')+'</p>'
+   +'<div class="actions"><button class="btn danger" data-do="deleteDraftConfirm">Delete tour</button><button class="btn" data-do="close">Keep it</button></div>');break;
+ case 'deleteDraftConfirm':removeDrafts([draft.id]);dialog.close();studio();notify('Tour deleted');break;
  case 'example':addExampleStops();break;
  case 'chainRemove':chainRemove(i,+b.dataset.j);break;
  case 'up':case 'down':case 'remove':{const s=draft.stops;if(act==='remove'){const k=stopKey(draft,i);saved=saved.filter(m=>m.t!==draft.id||m.s!==k);write('saved',saved);s.splice(i,1);count()}else{const n=i+(act==='up'?-1:1);if(n>=0&&n<s.length)[s[i],s[n]]=[s[n],s[i]]}persist(draft);sequence();break}
