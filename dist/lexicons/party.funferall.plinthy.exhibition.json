@@ -19,6 +19,7 @@
     "stop":{"type":"object","required":["title","layout","lead","items"],"properties":{
       "title":{"type":"string","maxGraphemes":140},"note":{"type":"string","maxGraphemes":800},
       "layout":{"type":"string","enum":["sequence","comparison","conversation"]},"lead":{"type":"integer","minimum":0,"maximum":49},
+      "coverWork":{"type":"integer","minimum":0,"maximum":49},"coverImage":{"type":"integer","minimum":0},
       "items":{"type":"array","minLength":1,"maxLength":50,"items":{"type":"ref","ref":"#item"}}
     }},
     "item":{"type":"object","properties":{
