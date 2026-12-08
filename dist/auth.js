@@ -1,4 +1,5 @@
-import {COLLECTION,PUBLISH_SCOPE,editionKey,rememberEdition,announceEdition} from './editions.js';
+import {COLLECTION,READ_COLLECTIONS,PUBLISH_SCOPE,DELETE_SCOPES,editionKey,rememberEdition,forgetEdition} from './editions.js';
+import {DIRECTORY_LINK} from './discovery.js';
 const api = 'https://public.api.bsky.app/xrpc/';
 let clientPromise;
 let session;
@@ -6,7 +7,7 @@ let account;
 // Must stay within the scope in oauth-client-metadata.json, or Bluesky rejects sign-in (invalid_scope).
 const DIRECTORY_SCOPE='repo:'+COLLECTION+'?action=update';
 const THREAD_SCOPES = ['repo:app.bsky.feed.post?action=create','blob:image/*'];
-const SCOPE = ['atproto',PUBLISH_SCOPE,DIRECTORY_SCOPE,...THREAD_SCOPES].join(' ');
+const SCOPE = ['atproto',PUBLISH_SCOPE,DIRECTORY_SCOPE,...DELETE_SCOPES,...THREAD_SCOPES].join(' ');
 
 async function getClient() {
   if (!clientPromise) {
@@ -127,7 +128,13 @@ export async function threadApi() {
   };
 }
 
-export async function publishEdition(edition, directoryListed=false) {
+// A listed edition links to Plinthy's directory address; an unlisted one has no `directory` field.
+function withListing(value, listed) {
+  const {directory, directoryListed, ...rest} = value;
+  return listed ? {...rest, directory:DIRECTORY_LINK} : rest;
+}
+
+export async function publishEdition(edition, listed=false) {
   const signedSession=session;
   if (!signedSession || !account?.handle) throw Error('Sign in with a Bluesky handle before publishing.');
   const tokens=await signedSession.getTokenInfo();
@@ -136,7 +143,7 @@ export async function publishEdition(edition, directoryListed=false) {
   }
   const rkey=await editionKey(edition);
   const sourceRefs=[...new Set(edition.stops.flatMap(stop=>stop.items.map(item=>item.sourceRef).filter(Boolean)))];
-  const record={$type:COLLECTION,edition,sourceRefs,directoryListed,createdAt:new Date().toISOString()};
+  const record=withListing({$type:COLLECTION,edition,sourceRefs,createdAt:new Date().toISOString()},listed);
   const uri='at://'+signedSession.sub+'/'+COLLECTION+'/'+rkey;
   const result=await signedSession.fetchHandler('/xrpc/com.atproto.repo.createRecord',{
     method:'POST',headers:{'content-type':'application/json'},
@@ -144,19 +151,19 @@ export async function publishEdition(edition, directoryListed=false) {
   });
   if (!result.ok) {
     if (result.status===401 || result.status===403) throw Object.assign(Error('Authorize publishing to your ATProto repository first.'),{needsGrant:true});
+    // The same content was published before (the record key is its hash): keep that record.
     const search=new URLSearchParams({repo:signedSession.sub,collection:COLLECTION,rkey});
     const previous=await signedSession.fetchHandler('/xrpc/com.atproto.repo.getRecord?'+search).catch(()=>null);
     if (!previous?.ok) throw Error('Publication failed. Your draft is saved. Please try again.');
     const existing=await previous.json();
     if (existing.uri!==uri || await editionKey(existing.value?.edition)!==rkey) throw Error('Publication could not be confirmed.');
-    if((existing.value.directoryListed===true)!==directoryListed)await setDirectoryListing(signedSession.sub,rkey,directoryListed,existing);
+    if ((existing.value.directory===DIRECTORY_LINK)!==listed) await setDirectoryListing(signedSession.sub,rkey,listed,existing);
     else rememberEdition(signedSession.sub,rkey,existing.value);
   } else {
     const saved=await result.json();
     if (saved.uri!==uri) throw Error('Publication could not be confirmed.');
     rememberEdition(signedSession.sub,rkey,record);
   }
-  announceEdition(signedSession.sub,rkey);
   return {did:signedSession.sub,rkey};
 }
 
@@ -164,7 +171,7 @@ export async function publishEdition(edition, directoryListed=false) {
 export async function setDirectoryListing(did,rkey,listed,existing) {
   const active=session;
   if(!active || active.sub!==did)throw Error('Sign in as the curator of this edition.');
-  if(!(await active.getTokenInfo()).scope.split(' ').includes(DIRECTORY_SCOPE)){
+  if(!(await active.getTokenInfo()).scope.split(/\s+/).includes(DIRECTORY_SCOPE)){
     throw Object.assign(Error('Authorize changing directory visibility first.'),{needsGrant:true});
   }
   const params={repo:did,collection:COLLECTION,rkey};
@@ -174,12 +181,33 @@ export async function setDirectoryListing(did,rkey,listed,existing) {
     existing=await read.json();
   }
   if(existing.uri!=='at://'+did+'/'+COLLECTION+'/'+rkey || !existing.cid || existing.value?.$type!==COLLECTION)throw Error('Unexpected edition.');
-  const record={...existing.value,directoryListed:listed};
+  const record=withListing(existing.value,listed);
   const result=await active.fetchHandler('/xrpc/com.atproto.repo.putRecord',{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({...params,record,swapRecord:existing.cid,validate:false})});
   if(!result.ok)throw Error('Visibility could not be saved. Reopen the edition and try again.');
   rememberEdition(did,rkey,record);
-  await announceEdition(did,rkey);
+  const saved=await result.json().catch(()=>({}));
+  return {value:record,cid:saved.cid||existing.cid};
+}
+
+// Deletes one of the signed-in curator's own edition records. cid: the version the curator saw,
+// so a record changed in the meantime isn't deleted unseen.
+export async function deleteEdition(collection,rkey,cid) {
+  const active=session;
+  if(!active)throw Error('Sign in to Bluesky first.');
+  if(!READ_COLLECTIONS.includes(collection))throw Error('That is not a Plinthy exhibition record.');
+  const scope='repo:'+collection+'?action=delete';
+  if(!(await active.getTokenInfo()).scope.split(/\s+/).includes(scope)){
+    throw Object.assign(Error('Allow Plinthy to delete your exhibitions first.'),{needsGrant:true});
+  }
+  const result=await active.fetchHandler('/xrpc/com.atproto.repo.deleteRecord',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({repo:active.sub,collection,rkey,...(cid?{swapRecord:cid}:{})})});
+  if(result.status===401 || result.status===403)throw Object.assign(Error('Allow Plinthy to delete your exhibitions first.'),{needsGrant:true});
+  if(!result.ok){
+    const body=await result.json().catch(()=>({}));
+    throw Error(body.error==='InvalidSwap'?'This edition changed since the list was loaded. Reload the list and try again.':'The edition could not be deleted. Try again.');
+  }
+  forgetEdition(active.sub,rkey,collection);
 }
 
 export async function signOut() {

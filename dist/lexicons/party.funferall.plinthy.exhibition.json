@@ -6,7 +6,7 @@
       "type":"record","key":"any","description":"An immutable edition of a guided exhibition.",
       "record":{"type":"object","required":["edition","sourceRefs","createdAt"],"properties":{
         "edition":{"type":"ref","ref":"#edition"},
-        "directoryListed":{"type":"boolean","description":"Explicit consent to list this edition in the Plinthy directory."},
+        "directory":{"type":"string","format":"uri","description":"Lists this edition in the Plinthy Open Directory when set to https://plinthy.funferall.party/directory. Absent: unlisted."},
         "sourceRefs":{"type":"array","maxLength":4000,"items":{"type":"string","format":"at-uri"}},
         "createdAt":{"type":"string","format":"datetime"}
       }}

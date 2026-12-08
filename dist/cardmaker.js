@@ -1,6 +1,7 @@
 // Card designer: the person sharing or posting an exhibition chooses how its card looks.
-// The design is a small spec (see worker/cards.js) that refers to the exhibition by position, so
-// it fits in the share link (?c=) and the server can draw the same card for anyone.
+// The design is a small spec (see card.js) that refers to the exhibition by position, and the card
+// is drawn in the browser.
+import {renderCard} from './card.js';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2, '0');
 const POST = '/app.bsky.feed.post/';
@@ -22,8 +23,8 @@ export function encodeSpec(spec) {
 const bskyHosted = u => /^https:\/\/(cdn|video)\.bsky\.app\//.test(u || '');
 const shown = a => String(a?.atUri || '').includes(POST) && a.sourceStatus === 'resolved';
 
-// The pictures a card can use, as [stop, work, image] with a thumbnail. The order inside a work
-// matches the server's: the post's own images, else its video poster, else the quoted post's media.
+// The pictures a card can use, as [stop, work, image] with a thumbnail: the post's own images,
+// else its video poster.
 export function cardPictures(t) {
   const list = [];
   t.stops.forEach((s, si) => s.items.forEach((a, wi) => {
@@ -50,26 +51,46 @@ export function quoteSources(t) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// Mounts the designer in `root`. base: the card URL without query (e.g. /og/e/<key>.png).
-// onChange(spec|null, cardUrl) runs whenever the design changes; `initial` restores a saved spec.
-export function mountCardDesigner(root, {t, base, initial, onChange}) {
+// Mounts the designer in `root`. cover: the exhibition's cover picture, for the automatic card.
+// onChange(spec|null) runs whenever the design changes; `initial` restores a saved spec.
+// Returns {spec(), blob()}: blob() resolves to the current card as a JPEG.
+export function mountCardDesigner(root, {t, cover = '', initial, onChange}) {
   const pictures = cardPictures(t), sources = quoteSources(t);
   let spec = initial && typeof initial === 'object' ? {...initial} : null;
-  let timer;
+  let timer, drawn, previewUrl = '';
   const layout = () => spec?.f || 'auto';
-  const url = () => base + '?' + new URLSearchParams(spec ? {c:encodeSpec(spec), v:'1'} : {v:'1'});
   const source = () => sources.find(s => same(s.q, spec?.q)) || null;
+
+  // Draw the current design; the preview shows the newest drawing that finished.
+  function draw() {
+    const mine = drawn = renderCard(t, spec, cover);
+    root.querySelector('.card-preview')?.classList.add('loading');
+    mine.then(blob => {
+      if (mine !== drawn || !root.isConnected) return;
+      URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(blob);
+      showPreview();
+    }).catch(() => {
+      if (mine !== drawn) return;
+      const box = root.querySelector('.card-preview');
+      if (box) { box.classList.remove('loading'); box.dataset.error = 'The card couldn’t be drawn.'; }
+    });
+    return mine;
+  }
+  function showPreview() {
+    const box = root.querySelector('.card-preview');
+    if (!box) return;
+    delete box.dataset.error;
+    const img = box.querySelector('img');
+    if (previewUrl) img.src = previewUrl;
+    box.classList.toggle('loading', !previewUrl);
+  }
 
   function set(next) {
     spec = next;
     render();
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      const img = root.querySelector('.card-preview img');
-      root.querySelector('.card-preview').classList.add('loading');
-      img.src = url();
-      onChange(spec, url());
-    }, 350);
+    timer = setTimeout(() => { timer = 0; draw(); onChange(spec); }, 350);
   }
 
   function choose(f) {
@@ -95,7 +116,7 @@ export function mountCardDesigner(root, {t, base, initial, onChange}) {
     const needs = f === 'grid' ? 'Pick two to four pictures, in order.' : f === 'quote' ? 'Optionally pick one picture to sit beside the quote.' : 'Pick the picture.';
     const src = source();
     root.innerHTML =
-      '<div class="card-preview loading"><img alt="Card preview" src="' + esc(url()) + '"></div>'
+      '<div class="card-preview loading"><img alt="Card preview"></div>'
       + '<fieldset class="card-layouts"><legend>Card</legend>' + LAYOUTS.map(([id, name, hint]) =>
         '<label title="' + esc(hint) + '"><input type="radio" name="cardLayout" value="' + id + '"' + (id === f ? ' checked' : '') + (id !== 'auto' && id !== 'text' && id !== 'quote' && !pictures.length ? ' disabled' : '') + '> ' + esc(name) + '</label>').join('') + '</fieldset>'
       + (['side', 'full', 'grid', 'quote'].includes(f) && pictures.length
@@ -115,7 +136,8 @@ export function mountCardDesigner(root, {t, base, initial, onChange}) {
             + '<div class="actions"><button type="button" class="btn" data-card="excerpt">Quote the selected passage</button>' + (spec.x ? '<button type="button" class="textlink" data-card="whole">Quote all of it</button>' : '') + '</div>'
             + (spec.x ? '<p class="meta">Quoting: “' + esc(spec.x.slice(0, 160)) + (spec.x.length > 160 ? '…' : '') + '”</p>' : '') : '')
         : '<p class="sub">There is no text in this exhibition to quote yet.</p>') : '');
-    root.querySelector('.card-preview img').onload = e => e.target.parentElement.classList.remove('loading');
+    showPreview();
+    root.querySelector('.card-preview').classList.add('loading');
   }
 
   root.addEventListener('change', e => {
@@ -138,6 +160,7 @@ export function mountCardDesigner(root, {t, base, initial, onChange}) {
     if (action === 'whole') set({...spec, x:''});
   });
   render();
-  onChange(spec, url());
-  return {url, spec:() => spec};
+  draw();
+  onChange(spec);
+  return {spec:() => spec, blob:() => { if (timer) { clearTimeout(timer); timer = 0; draw(); } return drawn; }};
 }

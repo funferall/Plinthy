@@ -105,3 +105,11 @@ footer {background:var(--surface);padding-block:30px}
 footer .bar{flex-wrap:wrap}
 [hidden]{display:none!important}
 #moderate{max-width:640px;margin:24px 0}
+.directory-list .sub {display:block;margin-right:12px}
+.mine-list {margin-top:28px}
+.mine-row {display:grid;grid-template-columns:1fr auto;gap:8px 24px;align-items:center;padding:18px 0;border-top:1px solid var(--line)}
+.mine-row h2 {margin:0;font:26px var(--display);overflow-wrap:anywhere}.mine-row h2 a {color:inherit;text-decoration:none}.mine-row h2 a:hover {text-decoration:underline}
+.mine-row .meta {margin:6px 0 0}.mine-row .error {grid-column:1/-1;margin:0}.mine-row .error:empty {display:none}
+.mine-actions {display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin:0}
+.btn.danger {color:var(--rust);border-color:currentColor}
+@media(max-width:720px){.mine-row {grid-template-columns:1fr}.mine-actions {justify-content:flex-start}}

@@ -168,13 +168,12 @@ export async function planThread(t, target, account) {
 // Bluesky accepts images up to 1,000,000 bytes. Re-encode bigger ones as JPEG, scaling down until
 // they fit; smaller JPEG/PNG/GIF/WebP files are uploaded unchanged.
 const MAX_BYTES = 950000;
+// Only hosts that allow cross-origin reads can be fetched from the browser; for the rest the post
+// gets a link card for the image instead.
 async function fetchImage(src) {
-  const direct = await fetch(src, {credentials:'omit', referrerPolicy:'no-referrer'}).catch(() => null);
-  if (direct?.ok && /^image\//.test(direct.headers.get('content-type') || '')) return direct.blob();
-  // The image's host doesn't allow browser fetches: go through Plinthy (nothing is stored).
-  const proxied = await fetch('/api/image?' + new URLSearchParams({url:src}));
-  if (!proxied.ok) throw Error(`Couldn’t fetch the image from ${hostOf(src)}.`);
-  return proxied.blob();
+  const res = await fetch(src, {credentials:'omit', referrerPolicy:'no-referrer'}).catch(() => null);
+  if (res?.ok && /^image\//.test(res.headers.get('content-type') || '')) return res.blob();
+  throw Error(`Couldn’t fetch the image from ${hostOf(src)}.`);
 }
 export async function prepareImage(blob) {
   const bitmap = await createImageBitmap(blob);
@@ -207,10 +206,15 @@ async function buildEmbed(embed, api) {
     return {$type:'app.bsky.embed.images', images:[{image:await api.uploadBlob(blob), alt:embed.alt || '', aspectRatio:{width, height}}]};
   }
   const external = {uri:embed.uri, title:embed.title || '', description:embed.description || ''};
-  if (embed.thumb) {
+  if (embed.thumbBlob || embed.thumb) {
     try {
-      const res = await fetch(embed.thumb, {credentials:'omit', referrerPolicy:'no-referrer'});
-      if (res.ok) external.thumb = await api.uploadBlob((await prepareImage(await res.blob())).blob);
+      // thumbBlob: a card drawn in the browser (card.js); thumb: a preview image URL.
+      let blob = embed.thumbBlob && await embed.thumbBlob();
+      if (!blob) {
+        const res = await fetch(embed.thumb, {credentials:'omit', referrerPolicy:'no-referrer'});
+        if (res.ok) blob = await res.blob();
+      }
+      if (blob) external.thumb = await api.uploadBlob((await prepareImage(blob)).blob);
     } catch { /* The card still works without a preview image. */ }
   }
   return {$type:'app.bsky.embed.external', external};

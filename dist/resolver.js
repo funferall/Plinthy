@@ -2,7 +2,6 @@
 // sourceStatus: 'link' (not looked up or lookup failed), 'metadata', 'resolved',
 // 'gone' (deleted by its author, or the account is gone) or 'withheld' (author limits visibility).
 import {resolveDid,getRecord,blobUrl} from './atproto.js';
-import {moderateItem} from './moderation.js';
 const BSKY = 'https://public.api.bsky.app/xrpc/';
 const previews = new Map();
 const AT = /^at:\/\/([^/?#\s]+)\/([A-Za-z][\w.-]*\.[\w.-]+)\/([\w.~:-]+)$/;
@@ -203,8 +202,8 @@ async function resolveWeb(base, signal) {
   return {...article,url:base.url,image:article.image || enriched.image};
 }
 
-export async function resolveItem(input) {
-  return moderateItem(await lookUp(input));
+export function resolveItem(input) {
+  return lookUp(input);
 }
 
 async function lookUp(input) {

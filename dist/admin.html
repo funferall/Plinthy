@@ -1,9 +1,0 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Site moderation · Plinthy</title><script src="preferences.js"></script><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="gallery.css"></head><body>
-<header><div class="bar"><a class="brand" href="/"><img src="mark.svg" alt="">Plinthy</a></div></header>
-<main class="page wrap faq"><h1>Site moderation</h1><p>Hide or restore a published exhibition or a single stop on Plinthy. Its record remains in the curator’s account.</p>
-<form class="panel" id="moderate"><label class="field">Admin token<input type="password" id="token" autocomplete="off" required></label>
-<label class="field">Scope<select id="kind"><option value="edition">Entire exhibition</option><option value="stop">One stop</option></select></label>
-<label class="field">Published exhibition link<input type="url" id="edition" required placeholder="https://plinthy.funferall.party/?e=…"></label>
-<label class="field" id="stopField" hidden>Stop number<input type="number" min="1" max="80" id="stopNumber"></label>
-<label class="field">Reason (optional)<input id="reason" maxlength="500"></label>
-<div class="actions"><button class="btn fill" type="submit" value="block">Hide on Plinthy</button><button class="btn" type="submit" value="unblock">Restore on Plinthy</button></div></form><p role="status" id="status"></p><p><a href="/">Return to Plinthy</a></p></main><script type="module" src="admin.js"></script></body></html>

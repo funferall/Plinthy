@@ -1,11 +1,13 @@
 import {observeWalk,resetWalk,playMedia} from './walk.js';
-import {getEditionByLink,editionPath,relatedEditions} from './editions.js';
+import {getEditionByLink,editionPath,COLLECTION} from './editions.js';
+import {relatedEditions,directoryPage,listedIn,myEditions} from './discovery.js';
 import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
 import {faqPage} from './faq.js';
-import {editionBlocked,draftBlocked,blocklist} from './moderation.js';
+import {editionBlocked} from './moderation.js';
 import {planThread,postThread,threadUrl} from './thread.js';
-import {mountCardDesigner,encodeSpec} from './cardmaker.js';
+import {mountCardDesigner} from './cardmaker.js';
+import {renderCard} from './card.js';
 const $=s=>document.querySelector(s);
 let signedHandle = '', signedDid = '';
 const main=$('#content'), dialog=$('#dialog');
@@ -66,13 +68,13 @@ async function loadDirectory(){
  async function load(){
    more.disabled=true;status.textContent='Loading exhibitions…';
    try{
-     const res=await fetch('/api/directory?'+new URLSearchParams(next||{}));
-     if(!res.ok)throw Error();
-     const data=await res.json();
+     const data=await directoryPage(next);
+     if(!list.isConnected)return;
      for(const row of data.editions){
-       const a=document.createElement('a'),title=document.createElement('strong'),date=document.createElement('small');
-       a.href=editionPath(row.did,row.rkey);title.textContent=row.title;
-       date.textContent=new Date(row.created_at).toLocaleDateString();a.append(title,date);list.append(a);
+       const a=document.createElement('a'),title=document.createElement('strong'),by=document.createElement('span'),date=document.createElement('small');
+       a.href=editionPath(row.did,row.rkey);title.textContent=String(row.value.edition.title||'Untitled exhibition').slice(0,140);
+       by.className='sub';by.textContent=String(row.value.edition.curator||'').slice(0,140);
+       const when=new Date(row.value.createdAt);date.textContent=isNaN(when)?'':when.toLocaleDateString();a.append(title,by,date);list.append(a);
      }
      next=data.next;more.hidden=!next;more.textContent='Show more exhibitions';
      status.textContent=list.children.length?'':'No exhibitions have been listed yet.';
@@ -89,7 +91,7 @@ function listingControl(){
 async function saveVisibility(){
  const t=current,listed=$('#directoryListed').checked,button=$('[data-do="saveVisibility"]'),status=$('#listingStatus');
  button.disabled=true;
- try{await (await auth()).setDirectoryListing(...t.editionKey.split('~'),listed);t.listed=listed;dialog.close();notify('Directory preference saved. The index will refresh shortly.')}
+ try{await (await auth()).setDirectoryListing(...t.editionKey.split('~'),listed);t.listed=listed;dialog.close();notify(listed?'Listed. It can take a minute to appear in the directory.':'Taken out of the directory.')}
  catch(error){status.textContent=error.message;button.disabled=false;if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Authorize directory changes'}}
 }
 async function shelf(){
@@ -98,9 +100,7 @@ async function shelf(){
  await Promise.allSettled(publicIds.map(async id=>{
    const key=id.slice(7);
    if(await editionBlocked(key)){publicEditions.delete(key);return}
-   const t=publicEditions.get(key);
-   if(t)redactStops(t,key,await blocklist());
-   else await restorePublished(await getEditionByLink(key),key);
+   if(!publicEditions.has(key))await restorePublished(await getEditionByLink(key),key);
    visible.add(id);
  }));
  if(location.hash!=='#/saved')return;
@@ -135,7 +135,6 @@ function walkLink(t,i=0,j) {
 function unavailable(item) {
   if (item.sourceStatus==='gone') return '<div class="unavailable" role="note"><p>This work is no longer available.</p><p class="sub">Its author may have deleted it. The curator’s label and commentary remain.</p></div>';
   if (item.sourceStatus==='withheld') return '<div class="unavailable" role="note"><p>Its author limits who can see this work.</p><p class="sub">Open it on Bluesky to view it there.</p></div>';
-  if (item.sourceStatus==='removed') return '<div class="unavailable" role="note"><p>This work isn’t shown on Plinthy.</p><p class="sub">It was removed by the site’s moderation.</p></div>';
   return '';
 }
 function renderVisual(item) {
@@ -411,18 +410,34 @@ function share(t,i,j,walk=false){const u=new URL(location.origin+'/');if(t.editi
  else if(t===shared)u.hash=walk?walkLink(t,i,j):link(t,i,j);else{const token=encode(serial(t));if(token.length>120000){notify('This edition is too large for a portable link. Split it into smaller tours.');return}u.hash='#/open/'+token+(walk?'/walk':'')+(i!==undefined?'/'+(i+1)+(j!==undefined?'/'+(j+1):''):'')}
  const designable=i===undefined&&(t.editionKey||built.includes(t));
  modal(i===undefined?'Share exhibition':'Share this stop','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(u.href)+'"></label><button class="btn fill" data-do="copy">Copy link</button>'
-  +(designable?'<details class="card-design-wrap"><summary>Link preview card</summary><p class="meta">How the link looks when it’s posted on Bluesky and elsewhere.</p><div class="card-design" id="cardDesign"></div></details>':''));
+  +(designable?'<details class="card-design-wrap"><summary>Card image</summary><p class="meta">Design a picture of this exhibition to download and post with the link. Posting it as a Bluesky thread from Plinthy puts this card on the first post.</p><div class="card-design" id="cardDesign"></div><div class="actions"><button class="btn" data-do="downloadCard">Download card</button></div></details>':''));
+ shareTour=t;shareDesigner=null;
  if(designable){
-  const key=t.editionKey||'x:'+t.id, base=t.editionKey?'/og/e/'+encodeURIComponent(t.editionKey)+'.png':'/og/x/'+encodeURIComponent(t.id)+'.png';
+  const key=cardKey(t);
   const wrap=$('.card-design-wrap');
   if(cardFor(key))wrap.open=true;
   const mount=async()=>{if(wrap.dataset.mounted)return;wrap.dataset.mounted='1';$('#cardDesign').innerHTML='<p class="sub">Loading pictures…</p>';
    await enrich(t,t.stops,false);if(!dialog.open)return;
-   cardDesigner($('#cardDesign'),t,key,base,(url,c)=>{const v=new URL(u.href);if(c)v.searchParams.set('c',c);$('#shareurl').value=v.href.replace(/%7E/gi,'~').replace(/%3A/gi,':')});};
+   shareDesigner=cardDesigner($('#cardDesign'),t,key);};
   wrap.addEventListener('toggle',()=>{if(wrap.open)mount()});
   if(wrap.open)mount();
  }
  $('#shareurl').select()}
+let shareDesigner,shareTour;
+const cardKey=t=>t.editionKey||'x:'+t.id;
+function saveBlob(blob,name){
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download=name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function downloadCard(t,designer){
+ notify('Drawing the card…');
+ try{
+  if(!designer)await enrich(t,t.stops,locals.includes(t));
+  const blob=await (designer?designer.blob():renderCard(t,cardFor(cardKey(t)),cover(t)));
+  saveBlob(blob,'plinthy-'+(t.title||'exhibition').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)+'.jpg');
+ }catch{notify('The card could not be drawn. Try again.')}
+}
 let editTarget;
 function openEditor(t, i, j, copy) {
  let editable = t;
@@ -470,12 +485,12 @@ let threadJob;
 // the exhibition's curator is credited in the opening post.
 function editionTarget(t,did,rkey){
  const key=did+'~'+rkey;
- return {t,key,url:(location.origin+editionPath(did,rkey)).replace(/%7E/gi,'~'),thumb:'/og/e/'+encodeURIComponent(key)+'.png',curator:{did,name:t.curator}};
+ return {t,key,url:(location.origin+editionPath(did,rkey)).replace(/%7E/gi,'~'),curator:{did,name:t.curator}};
 }
 function threadTarget(){
  if(current&&$('#content .hero, #content .walk, #content .reader')){
   if(current.editionKey){const [did,rkey]=current.editionKey.split('~');return editionTarget(current,did,rkey)}
-  if(built.includes(current))return {t:current,key:'x:'+current.id,url:location.origin+'/?x='+encodeURIComponent(current.id),thumb:'/og/x/'+encodeURIComponent(current.id)+'.png',curator:{name:current.curator}};
+  if(built.includes(current))return {t:current,key:'x:'+current.id,url:location.origin+'/?x='+encodeURIComponent(current.id),curator:{name:current.curator}};
  }
  const d=publishingTour||draft;
  return d?.published?editionTarget(d,d.published.did,d.published.rkey):undefined;
@@ -483,9 +498,9 @@ function threadTarget(){
 // Card designs are remembered per exhibition (editions are immutable, so per-sharer choices live here).
 const cardFor=key=>read('cards',{})[key]||null;
 function rememberCard(key,spec){write('cards',{...read('cards',{}),[key]:spec||undefined})}
-// Mount the card designer; onUrl gets the card image URL and the ?c= value ('' for automatic).
-function cardDesigner(root,t,key,base,onUrl){
- return mountCardDesigner(root,{t,base,initial:cardFor(key),onChange:(spec,url)=>{rememberCard(key,spec);onUrl(url,spec?encodeSpec(spec):'')}});
+// Mount the card designer; the design is remembered for the exhibition.
+function cardDesigner(root,t,key){
+ return mountCardDesigner(root,{t,cover:cover(t),initial:cardFor(key),onChange:spec=>rememberCard(key,spec)});
 }
 function threadProgress(key,done,total){write('threads',{...read('threads',{}),[key]:{posts:done,total}})}
 async function threadPreview(){
@@ -497,12 +512,12 @@ async function threadPreview(){
   if(await editionBlocked(target.key)){notify('This exhibition is unavailable on Plinthy.');return}
   target.t=await restorePublished(await getEditionByLink(target.key),target.key);
  }
- const cardKey=target.key;
+ const designKey=target.key;
  target.key=account.did+'|'+target.key;
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
  try{
   await enrich(target.t,target.t.stops,locals.includes(target.t));
-  const plan=await planThread(target.t,{...target,thumb:target.thumb+'?v=1'},account);
+  const plan=await planThread(target.t,target,account);
   const done=[...(read('threads',{})[target.key]?.posts||[])];
   threadJob={plan,key:target.key,done};
   if(!dialog.open)return;
@@ -517,11 +532,9 @@ async function threadPreview(){
    +(plan.tooLong?'<p class="error">A thread can have up to 150 posts; this one would have '+n+'. Split the exhibition into smaller editions.</p>'
     :'<div class="actions"><button class="btn fill" data-do="threadPost">'+(done.length?'Continue posting ('+done.length+' of '+n+' done)':'Post '+n+' posts to Bluesky')+'</button></div>')
    +'<p class="error" id="threadStatus" role="status"></p>');
-  // The first post's card is the one designed here; its link carries the design too.
-  cardDesigner($('#cardDesign'),target.t,cardKey,target.thumb,(url,c)=>{
-   const card=plan.posts[0].embed;card.thumb=url;
-   const link=new URL(target.url);if(c)link.searchParams.set('c',c);else link.searchParams.delete('c');card.uri=link.href.replace(/%7E/gi,'~').replace(/%3A/gi,':');
-  });
+  // The first post's link card carries the card designed here, drawn in the browser.
+  const designer=cardDesigner($('#cardDesign'),target.t,designKey);
+  plan.posts[0].embed.thumbBlob=()=>designer.blob();
  }catch(error){const el=$('#threadStatus');if(el)el.textContent=error.message||'The thread could not be prepared.'}
 }
 async function postCurrentThread(){
@@ -575,7 +588,7 @@ async function publishCurrent() {
     const url=new URL(editionPath(published.did,published.rkey),location.origin).href;
     modal('Edition published','<label class="field">Edition link<input id="shareurl" readonly value="'+esc(url)+'"></label>'
      +'<div class="actions"><button class="btn fill" data-do="copy">Copy link</button><a class="btn" href="'+esc(url)+'">Open edition</a>'
-     +'<button class="btn" data-do="downloadCover">Download cover card</button><button class="btn" data-do="threadPreview">Post as a Bluesky thread</button></div>');
+     +'<button class="btn" data-do="downloadCover">Download card</button><button class="btn" data-do="threadPreview">Post as a Bluesky thread</button></div>');
   } catch (error) {
     status.textContent=error.message;
     if (error.needsGrant) {
@@ -586,65 +599,96 @@ async function publishCurrent() {
   }
 }
 
-async function downloadCover(t) {
-  const canvas=document.createElement('canvas');
-  canvas.width=1200;canvas.height=630;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#171811';ctx.fillRect(0,0,1200,630);
-  const image=cover(t);
-  if (safe(image)) {
-    try {
-      const poster=new Image();
-      poster.crossOrigin='anonymous';
-      poster.src=image;
-      await poster.decode();
-      const scale=Math.max(735/poster.width,630/poster.height);
-      const width=poster.width*scale,height=poster.height*scale;
-      ctx.save();ctx.beginPath();ctx.rect(465,0,735,630);ctx.clip();
-      ctx.drawImage(poster,833-width/2,315-height/2,width,height);ctx.restore();
-      const shade=ctx.createLinearGradient(405,0,1000,0);
-      shade.addColorStop(0,'#171811');shade.addColorStop(1,'#17181100');
-      ctx.fillStyle=shade;ctx.fillRect(405,0,595,630);
-    } catch { /* Cross-origin images can still appear in the tour itself. */ }
-  }
-  ctx.fillStyle='#ffb99a';ctx.font='24px monospace';ctx.fillText('PLINTHY',70,100);
-  ctx.fillStyle='#faf7e9';ctx.font='68px Georgia';
-  const lines=[];let line='';
-  for (const word of t.title.split(/\s+/)) {
-    const combined=(line+' '+word).trim();
-    if (line && ctx.measureText(combined).width>680){lines.push(line);line=word}else line=combined;
-  }
-  if (line) lines.push(line);
-  lines.slice(0,4).forEach((part,n)=>ctx.fillText(part,70,220+n*76,695));
-  ctx.font='24px Arial';ctx.fillText('@'+(signedHandle||t.curator.replace(/^@/,''))+'   ·   '+t.stops.length+' stops',70,550,690);
-  canvas.toBlob(blob=>{
-    if(!blob) return;
-    const url=URL.createObjectURL(blob);
-    const a=document.createElement('a');a.href=url;a.download='plinthy-cover.jpg';a.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-  },'image/jpeg',.88);
-}
-
 async function restorePublished(record,key) {
-  const blocks=await blocklist();
   const t=restore(encode(record.edition));
   t.id='public-'+key;
   t.editionKey=key;
   const coverUrl = safe(record.edition.cover);
   // Covers are only shown from Bluesky's own media hosts, where moderation labels apply.
   t.publicCover = coverUrl.startsWith('https://cdn.bsky.app/') || coverUrl.startsWith('https://video.bsky.app/') ? coverUrl : '';
-  t.listed=record.directoryListed===true;t.listable=record.$type==='party.funferall.plinthy.exhibition';
-  redactStops(t,key,blocks);
+  t.listed=listedIn(record);t.listable=record.$type===COLLECTION;
   publicEditions.set(key,t);
   return t;
 }
-function redactStops(t,key,blocks){
-  t.stops=t.stops.map((stop,i)=>{
-    if(!blocks.stops.has(key+'/'+(i+1)))return stop;
-    t.publicCover='';
-    return {blockedOnSite:true,title:'Unavailable stop',note:'This stop has been removed from Plinthy.',items:[{sourceStatus:'removed',title:'Unavailable work',url:''}]};
-  });
+
+// ---- My exhibits: the signed-in curator's published editions, read from their own repo ----
+let mineRows=[],mineDid='';
+const mineKey=r=>r.did+'~'+r.rkey;
+async function minePage(){
+ const account=(await auth()).currentAccount();
+ if(location.hash!=='#/mine')return;
+ if(!account){
+  mineRows=[];mineDid='';
+  main.innerHTML='<section class="wrap page mine"><h1>My exhibits</h1><div class="empty">'+icon('book')+'<p>Sign in with Bluesky to see the exhibitions you’ve published.</p><button class="btn fill" data-do="account">Bluesky sign-in</button></div></section>';
+  return;
+ }
+ main.innerHTML='<section class="wrap page mine"><h1>My exhibits</h1><p class="sub">Editions published from @'+esc(account.handle||account.did)+', read from your repository. Drafts stay in <a class="textlink" href="#/studio">Curator studio</a>.</p><div id="mineList" class="mine-list"><p class="sub" role="status">Loading your exhibitions…</p></div></section>';
+ try{
+  const rows=await myEditions(account.did);
+  if(location.hash!=='#/mine')return;
+  mineRows=rows;mineDid=account.did;renderMine();
+ }catch{
+  const list=$('#mineList');
+  if(list)list.innerHTML='<p class="error">Your repository could not be read. Try again in a moment.</p><button class="btn" data-do="mineReload">Try again</button>';
+ }
 }
+function renderMine(){
+ const list=$('#mineList');
+ if(!list)return;
+ if(!mineRows.length){list.innerHTML='<div class="empty">'+icon('book')+'<p>You haven’t published an exhibition yet.</p><a class="btn fill" href="#/studio">Open Curator studio</a></div>';return}
+ list.innerHTML=mineRows.map((r,n)=>{
+  const e=r.value.edition||{},stops=Array.isArray(e.stops)?e.stops.length:0,when=new Date(r.value.createdAt);
+  const current=r.collection===COLLECTION,listed=listedIn(r.value);
+  return '<article class="mine-row" data-n="'+n+'"><div class="mine-text"><h2><a href="'+esc(editionPath(r.did,r.rkey))+'">'+esc(String(e.title||'Untitled exhibition').slice(0,140))+'</a></h2>'
+   +'<p class="meta">'+[isNaN(when)?'':when.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}),stops+(stops===1?' stop':' stops'),
+     current?(listed?'Listed in the Open Directory':'Unlisted'):'Published under Plinthy’s old name'].filter(Boolean).map(esc).join(' · ')+'</p></div>'
+   +'<div class="actions mine-actions">'
+   +(current?'<button class="btn" data-do="mineListing" data-n="'+n+'">'+(listed?'Take out of directory':'List in directory')+'</button>':'')
+   +'<button class="btn danger" data-do="mineDelete" data-n="'+n+'">Delete</button></div>'
+   +'<p class="error" role="status"></p></article>';
+ }).join('');
+}
+function mineRow(b){const n=Number(b.dataset.n);return {row:mineRows[n],el:b.closest('.mine-row')}}
+async function mineListing(b){
+ const {row,el}=mineRow(b);if(!row)return;
+ const listed=!listedIn(row.value),status=el.querySelector('.error');
+ b.disabled=true;status.textContent='';
+ try{
+  const saved=await (await auth()).setDirectoryListing(row.did,row.rkey,listed,{uri:'at://'+row.did+'/'+row.collection+'/'+row.rkey,cid:row.cid,value:row.value});
+  Object.assign(row,saved);
+  const t=publicEditions.get(mineKey(row));if(t)t.listed=listed;
+  renderMine();notify(listed?'Listed. It can take a minute to appear in the directory.':'Taken out of the directory.');
+ }catch(error){
+  status.textContent=error.message;b.disabled=false;
+  if(error.needsGrant){b.dataset.do='enablePublishing';b.textContent='Authorize directory changes'}
+ }
+}
+function mineDeleteAsk(b){
+ const {row,el}=mineRow(b);if(!row)return;
+ el.querySelector('.mine-actions').innerHTML='<span class="sub">Delete this edition from your repository? Its links will stop working.</span>'
+  +'<button class="btn danger" data-do="mineDeleteConfirm" data-n="'+b.dataset.n+'">Delete edition</button><button class="btn" data-do="mineCancel">Keep it</button>';
+ el.querySelector('[data-do="mineDeleteConfirm"]').focus();
+}
+async function mineDelete(b){
+ const {row,el}=mineRow(b);if(!row)return;
+ const status=el.querySelector('.error');
+ b.disabled=true;status.textContent='Deleting…';
+ try{
+  await (await auth()).deleteEdition(row.collection,row.rkey,row.cid);
+  const key=mineKey(row);
+  publicEditions.delete(key);
+  // Bookmarks and drafts that point at the deleted edition.
+  saved=saved.filter(m=>m.t!=='public-'+key);write('saved',saved);count();
+  let changed=false;
+  for(const t of locals)if(t.published?.did===row.did&&t.published.rkey===row.rkey){delete t.published;changed=true}
+  if(changed)write('tours',locals);
+  mineRows=mineRows.filter(r=>r!==row);renderMine();notify('Edition deleted.');
+ }catch(error){
+  status.textContent=error.message;b.disabled=false;
+  if(error.needsGrant){b.dataset.do='enablePublishing';b.textContent='Allow deleting'}
+ }
+}
+
 let routeGeneration=0;
 
 async function route() {
@@ -668,12 +712,13 @@ async function route() {
   current=null;listingControl();
   count();
   for(const a of document.querySelectorAll('[data-nav]')) {
-    a.classList.toggle('active',a.dataset.nav===(['exhibitions','saved','studio'].includes(view) ? view : 'view'));
+    a.classList.toggle('active',a.dataset.nav===(['exhibitions','saved','studio','mine'].includes(view) ? view : 'view'));
   }
   if(view==='studio') studio();
   else if(view==='exhibitions'){catalog();loadDirectory()}
   else if(view==='faq')main.innerHTML=faqPage();
   else if(view==='saved') shelf();
+  else if(view==='mine') minePage();
   else if(!view||['tour','open','edition'].includes(view)) {
     let refresh=false,t;
     if(view==='edition') {
@@ -682,7 +727,6 @@ async function route() {
         if(await editionBlocked(id)){if(generation===routeGeneration)missing(BLOCKED);return}
         if(generation!==routeGeneration)return;
         t=publicEditions.get(id);
-        if(t)redactStops(t,id,await blocklist());
         if(!t) {
           main.innerHTML='<div class="wrap page"><p role="status">Opening published edition…</p></div>';
           const record=await getEditionByLink(id);
@@ -695,8 +739,6 @@ async function route() {
         return;
       }
     } else if(view==='open') {
-      if(await draftBlocked(encodedId)){if(generation===routeGeneration)missing(BLOCKED);return}
-      if(generation!==routeGeneration)return;
       if(key!==encodedId) {
         try {shared=restore(encodedId);key=encodedId;refresh=true}
         catch {missing();return}
@@ -719,7 +761,7 @@ async function route() {
     }
     if(refresh&&!isWalk)enrich(t,t.stops,false);
   } else missing();
-  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':view==='faq'?'Frequently asked questions':'Exhibitions')+' · Plinthy';
+  document.title=(current?tourTitle(current):view==='studio'?'Curator studio':view==='saved'?'Saved stops':view==='faq'?'Frequently asked questions':view==='mine'?'My exhibits':'Exhibitions')+' · Plinthy';
   if(changed&&!isWalk){window.scrollTo(0,0);main.focus({preventScroll:true})}
   if(view==='studio')focusEditor();
 }
@@ -745,7 +787,13 @@ document.addEventListener('click',e=>{if(e.target.closest('.skip')){e.preventDef
  case 'publish':showPublication();break;
  case 'publishConfirm':publishCurrent();break;
  case 'enablePublishing':auth().then(m=>m.enablePublishing()).catch(()=>notify('Could not start publishing authorization.'));break;
- case 'downloadCover':downloadCover(publishingTour);break;
+ case 'downloadCover':downloadCard(publishingTour);break;
+ case 'downloadCard':downloadCard(shareTour,shareDesigner);break;
+ case 'mineReload':minePage();break;
+ case 'mineListing':mineListing(b);break;
+ case 'mineDelete':mineDeleteAsk(b);break;
+ case 'mineDeleteConfirm':mineDelete(b);break;
+ case 'mineCancel':renderMine();break;
  case 'threadPreview':threadPreview();break;
  case 'threadPost':postCurrentThread();break;
  case 'threadReset':write('threads',{...read('threads',{}),[threadJob.key]:undefined});threadPreview();break;
@@ -806,7 +854,7 @@ const auth = () => import('./auth.js');
 function openAccount() {
  const button = $('#account');
  if (button.dataset.signed) {
-  modal('Bluesky account','<p class="sub">'+esc(button.textContent)+'</p><button class="btn" data-do="signOut">Sign out</button>');
+  modal('Bluesky account','<p class="sub">'+esc(button.textContent)+'</p><div class="actions"><a class="btn fill" href="#/mine" data-do="close">My exhibits</a><button class="btn" data-do="signOut">Sign out</button></div>');
   return;
  }
  modal('Sign in with Bluesky', '<form class="sign-in"><label class="field">Bluesky handle'
@@ -856,6 +904,7 @@ document.addEventListener('plinthy-account', event => {
  const button = $('#account');
  signedHandle = event.detail?.handle || '';
  signedDid = event.detail?.did || '';listingControl();
+ if (location.hash==='#/mine' && mineDid!==signedDid) minePage();
  if (current?.editionKey && $('.hero')) home(current);
  button.textContent = signedHandle ? '@'+signedHandle : event.detail ? 'Bluesky account' : 'Bluesky sign-in';
  if (event.detail) button.dataset.signed = 'true';
