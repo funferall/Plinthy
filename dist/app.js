@@ -5,7 +5,7 @@ import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
 import {faqPage} from './faq.js';
 import {editionBlocked} from './moderation.js';
-import {planThread,postThread,threadUrl} from './thread.js';
+import {planThread,postThread,threadUrl,selectContexts} from './thread.js';
 import {mountCardDesigner} from './cardmaker.js';
 import {renderCard} from './card.js';
 import {selfThread,parseSizes,breaksFromSizes,sizesFromBreaks} from './selfthread.js';
@@ -637,7 +637,20 @@ function rememberCard(key,spec){write('cards',{...read('cards',{}),[key]:spec||u
 function cardDesigner(root,t,key){
  return mountCardDesigner(root,{t,cover:cover(t),initial:cardFor(key),onChange:spec=>rememberCard(key,spec)});
 }
-function threadProgress(key,done,total){write('threads',{...read('threads',{}),[key]:{posts:done,total}})}
+function threadProgress(key,done,total,contexts){write('threads',{...read('threads',{}),[key]:{posts:done,total,contexts}})}
+function renderThreadPlan(job){
+ const {plan,done}=job,n=plan.posts.length;
+ $('#threadCount').textContent=n+' posts'+(plan.contexts.length?' including '+plan.contexts.length+' original'+(plan.contexts.length===1?'':'s'):'');
+ $('#threadList').innerHTML=plan.posts.map((p,i)=>'<li'+(i<done.length?' class="posted"':'')+'><p>'+esc(p.text)+'</p><span class="meta">'+esc(p.label)+(i<done.length?' · posted':'')+'</span></li>').join('');
+ const actions=$('#threadActions');
+ if(plan.changed){
+  actions.innerHTML='<p class="error">A quoted original is no longer available. Posting paused to avoid skipping or repeating posts.</p><a class="btn" href="'+esc(threadUrl(done))+'" target="_blank" rel="noopener noreferrer">Open partial thread</a><button class="btn" data-do="threadReset">Start a new thread</button>';
+ }else if(plan.tooLong){
+  actions.innerHTML='<p class="error">A thread can have up to 150 posts. This one would have '+n+'. '+(plan.contexts.length?'Deselect originals above or split the exhibition.':'Split the exhibition into smaller editions.')+'</p>';
+ }else{
+  actions.innerHTML='<button class="btn fill" data-do="threadPost">'+(done.length?'Continue posting ('+done.length+' of '+n+' done)':'Post '+n+' posts to Bluesky')+'</button>';
+ }
+}
 async function threadPreview(){
  const target=threadTarget();
  if(!target){notify('Publish the exhibition first.');return}
@@ -652,21 +665,30 @@ async function threadPreview(){
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
  try{
   await enrich(target.t,target.t.stops,locals.includes(target.t));
-  const plan=await planThread(target.t,target,account);
-  const done=[...(read('threads',{})[target.key]?.posts||[])];
+  const saved=read('threads',{})[target.key];
+  const done=[...(saved?.posts||[])];
+  // Legacy partial threads never inserted originals.
+  const base=await planThread(target.t,target,account);
+  const plan=done.length?selectContexts(base,saved.contexts||[]):base;
   threadJob={plan,key:target.key,done};
   if(!dialog.open)return;
-  if(done.length&&done.length>=plan.posts.length){
+  if(done.length&&done.length>=(saved.total||plan.posts.length)){
    modal('Already posted','<p class="sub">This exhibition was posted as a thread from @'+esc(account.handle)+'.</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a><button class="btn" data-do="threadReset">Post it again</button></div>');
    return;
   }
-  const n=plan.posts.length;
-  modal('Post as a Bluesky thread','<p class="sub">'+n+' posts from @'+esc(account.handle)+', each replying to the one before. Bluesky posts are quoted, so they stay their authors’ and disappear from the thread if deleted.'+(plan.posts.some(p=>p.embed?.kind==='image')?' Images from other websites are uploaded with your post, with their source linked.':'')+' Nothing is posted until you press the button.</p>'
-   +'<details class="card-design-wrap" open><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>'
-   +'<ol class="thread-plan">'+plan.posts.map((p,i)=>'<li'+(i<done.length?' class="posted"':'')+'><p>'+esc(p.text)+'</p><span class="meta">'+esc(p.label)+(i<done.length?' · posted':'')+'</span></li>').join('')+'</ol>'
-   +(plan.tooLong?'<p class="error">A thread can have up to 150 posts; this one would have '+n+'. Split the exhibition into smaller editions.</p>'
-    :'<div class="actions"><button class="btn fill" data-do="threadPost">'+(done.length?'Continue posting ('+done.length+' of '+n+' done)':'Post '+n+' posts to Bluesky')+'</button></div>')
+  const pairs=plan.works.filter(w=>w.pair);
+  const choices=!done.length&&pairs.length?'<details id="threadContexts"><summary>Include quoted originals ('+pairs.length+')</summary><p class="sub">Bluesky hides quotes inside quotes. Each selected original appears immediately before the response.</p>'
+   +pairs.map(w=>'<label style="display:block"><input type="checkbox" checked> '+esc(w.pair.response.text.split(' · Response')[0])+' · '+esc(w.pair.original.label)+'</label>').join('')+'</details>':'';
+  modal('Post as a Bluesky thread','<p class="sub"><span id="threadCount" aria-live="polite"></span> from @'+esc(account.handle)+', each replying to the one before. Bluesky posts are quoted, so they stay their authors’ and disappear from the thread if deleted.'+(plan.posts.some(p=>p.embed?.kind==='image')?' Images from other websites are uploaded with your post, with their source linked.':'')+' Nothing is posted until you press the button.</p>'
+   +choices+'<details class="card-design-wrap" open><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>'
+   +'<ol class="thread-plan" id="threadList"></ol><div id="threadActions" class="actions"></div>'
    +'<p class="error" id="threadStatus" role="status"></p>');
+  renderThreadPlan(threadJob);
+  $('#threadContexts')?.addEventListener('change',event=>{
+   const boxes=event.currentTarget.querySelectorAll('input');
+   threadJob.plan=selectContexts(base,pairs.filter((w,i)=>boxes[i].checked).map(w=>w.pair.key));
+   renderThreadPlan(threadJob);
+  });
   // The first post's link card carries the card designed here, drawn in the browser.
   const designer=cardDesigner($('#cardDesign'),target.t,designKey);
   plan.posts[0].embed.thumbBlob=()=>designer.blob();
@@ -674,10 +696,11 @@ async function threadPreview(){
 }
 async function postCurrentThread(){
  const button=$('[data-do="threadPost"]'),status=$('#threadStatus'),job=threadJob,n=job.plan.posts.length;
+ document.querySelectorAll('#threadContexts input').forEach(box=>box.disabled=true);
  button.disabled=true;status.textContent='Posting '+(job.done.length+1)+' of '+n+'…';
  try{
   const api=await (await auth()).threadApi();
-  await postThread(job.plan,api,job.done,(k,done)=>{threadProgress(job.key,done,n);status.textContent=k<n?'Posting '+(k+1)+' of '+n+'…':'Posted.'});
+  await postThread(job.plan,api,job.done,(k,done)=>{threadProgress(job.key,done,n,job.plan.contexts);status.textContent=k<n?'Posting '+(k+1)+' of '+n+'…':'Posted.'});
   modal('Thread posted','<p class="sub">'+n+' posts are on Bluesky.</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(job.done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a></div>');
  }catch(error){
   status.textContent=(job.done.length?'Posted '+job.done.length+' of '+n+'. ':'')+error.message;
