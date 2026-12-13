@@ -1,6 +1,6 @@
 // Post a published exhibition to Bluesky as a thread from the curator's account.
 //
-// Shape: an opening post (title, introduction, link to the edition) followed by one reply per work,
+// Shape: an opening post (title, introduction, link to the edition) followed by works and their optional originals,
 // in exhibition order, each replying to the previous post. The first work of a stop carries the
 // stop heading and note. Works are never re-uploaded:
 //  - Bluesky posts are quoted (their images, video and author stay theirs, and a deleted post
@@ -10,6 +10,7 @@
 //    source URL is linked in the text.
 //  - The opening post's card uses Plinthy's text-only card, so no artwork is uploaded for it.
 import {pdsFor} from './atproto.js';
+import {quoteOf, restricted} from './resolver.js';
 
 const APPVIEW = 'https://public.api.bsky.app/xrpc/';
 const POST = 'app.bsky.feed.post';
@@ -61,14 +62,15 @@ async function postViews(uris) {
 }
 
 // A postgate with a disableRule means the author does not allow quotes of that post.
-async function quotingDisabled(uri) {
+async function quotingDisabled(uri, conservative = false) {
   const [, , did, , rkey] = uri.split('/');
   try {
     const pds = await pdsFor(did);
     const res = await fetch(pds + '/xrpc/com.atproto.repo.getRecord?' + new URLSearchParams({repo:did, collection:'app.bsky.feed.postgate', rkey}), {credentials:'omit'});
-    if (!res.ok) return false;
+    // A missing gate is normal. On a lookup failure, link added context instead.
+    if (!res.ok) return conservative && (await res.json()).error !== 'RecordNotFound';
     return ((await res.json()).value?.embeddingRules || []).some(r => /#disableRule$/.test(r?.$type || ''));
-  } catch { return false; }
+  } catch { return conservative; }
 }
 
 const isPost = a => String(a.atUri || '').startsWith('at://did:') && a.atUri.split('/')[3] === POST;
@@ -93,6 +95,37 @@ async function linkCard(a) {
   return card;
 }
 
+// Expand just the immediate original. Only use a visible AppView embed, never
+// reconstruct detached or blocked records from raw post references.
+function visible(view) {
+  return view && !restricted(view.labels) && !restricted(view.author?.labels)
+    && !restricted(view.record?.labels) && !view.author?.viewer?.blockedBy && !view.author?.viewer?.blocking;
+}
+
+function contextFor(view) {
+  if (!visible(view)) return;
+  const q = quoteOf(view.embed);
+  if (q?.status === 'ok' && q.cid && isPost({atUri:q.uri}) && q.uri !== view.uri) return q;
+}
+
+// Save choices by position AND source. Resuming by post count alone could
+// otherwise skip a response if an earlier quote disappeared between attempts.
+export function selectContexts(plan, selected) {
+  const wanted = selected && new Set(selected);
+  const posts = [], contexts = [];
+  for (const work of plan.works) {
+    const pair = work.pair;
+    if (!pair || (wanted && !wanted.has(pair.key))) {
+      posts.push(work);
+      continue;
+    }
+    contexts.push(pair.key);
+    posts.push(pair.original, pair.response);
+  }
+  const changed = selected && JSON.stringify(selected) !== JSON.stringify(contexts);
+  return {...plan, posts, contexts, changed:!!changed, tooLong:posts.length > MAX_POSTS};
+}
+
 // Build the whole thread without posting anything, so the poster can review it first.
 // target: {url, thumb, curator:{did?, name}} for the exhibition; account: the signed-in poster,
 // whose account the thread is posted to.
@@ -105,7 +138,18 @@ export async function planThread(t, target, account) {
   });
   const postUris = [...new Set(works.flat().filter(isPost).map(a => a.atUri))];
   const views = await postViews(postUris);
-  const gated = new Set((await Promise.all(postUris.filter(u => views.has(u)).map(async u => (await quotingDisabled(u)) ? u : ''))).filter(Boolean));
+  const originals = new Map();
+  const unavailableUris = new Set(t.stops.flatMap(s => s.items)
+    .filter(a => ['gone','withheld','removed'].includes(a.sourceStatus)).map(a => a.atUri));
+  for (const view of views.values()) {
+    if (unavailableUris.has(view.uri)) continue;
+    const q = contextFor(view);
+    if (q && !unavailableUris.has(q.uri) && (!views.has(q.uri) || visible(views.get(q.uri)))) originals.set(view.uri, q);
+  }
+  const extra = new Set([...originals.values()].map(q => q.uri));
+  const gateUris = new Set([...postUris.filter(u => visible(views.get(u))), ...extra]);
+  const gated = new Set((await Promise.all([...gateUris].map(async u =>
+    (await quotingDisabled(u, extra.has(u))) ? u : ''))).filter(Boolean));
 
   // Credit the curator: the poster themselves, or a mention of the edition's author when known.
   const own = target.curator?.did === account.did;
@@ -143,7 +187,7 @@ export async function planThread(t, target, account) {
       if (isPost(a)) {
         const view = views.get(a.atUri);
         const author = view?.author?.handle ? '@' + view.author.handle : 'its author';
-        if (!view) label = 'Work no longer available: posted as text only';
+        if (unavailable || !visible(view)) label = 'Work no longer available: posted as text only';
         else if (gated.has(a.atUri)) { link = a.url; label = `Links to ${author}’s post (they don’t allow quotes)`; }
         else { embed = {kind:'quote', uri:view.uri, cid:view.cid}; label = `Quotes ${author}’s post`; }
       } else if (unavailable || !https(a.url)) {
@@ -159,10 +203,29 @@ export async function planThread(t, target, account) {
       }
       const note = !embed && !link ? '(This work is no longer available.)' : '';
       const text = compose(head, [body, note].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
-      posts.push({text, facets:facetsFor(text), embed, label});
+      const work = {text, facets:facetsFor(text), embed, label};
+      const q = originals.get(a.atUri);
+      if (q && (embed?.kind === 'quote' || link) && posts.at(-1).source !== q.uri) {
+        const number = pad(n + 1) + ' · ' + (idx + 1);
+        const credit = q.author.handle ? '@' + q.author.handle : 'the author';
+        const linked = gated.has(q.uri);
+        const originalText = compose((idx ? '' : heading + '\n\n') + number + 'a · Original',
+          idx ? '' : stop.note, linked ? '\n' + q.url : '');
+        const responseText = compose(number + 'b · Response',
+          [a.displayTitle, a.commentary].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
+        work.pair = {
+          key:posts.length + '|' + a.atUri + '|' + q.uri,
+          original:{text:originalText, facets:facetsFor(originalText),
+            embed:linked ? undefined : {kind:'quote', uri:q.uri, cid:q.cid},
+            label:(linked ? 'Links to ' : 'Quotes ') + credit + '’s original post'},
+          response:{text:responseText, facets:facetsFor(responseText), embed, label},
+        };
+      }
+      if (isPost(a) && (embed || link)) work.source = a.atUri;
+      posts.push(work);
     });
   });
-  return {posts, editionUrl, tooLong:posts.length > MAX_POSTS};
+  return selectContexts({works:posts, editionUrl});
 }
 
 // Bluesky accepts images up to 1,000,000 bytes. Re-encode bigger ones as JPEG, scaling down until
@@ -223,6 +286,7 @@ async function buildEmbed(embed, api) {
 // Post the planned thread. `done` holds {uri, cid} for posts already made, so a failed run
 // resumes where it stopped instead of posting duplicates.
 export async function postThread(plan, api, done, onProgress) {
+  if (plan.changed || plan.posts.length > MAX_POSTS) throw Error('Review the thread before posting.');
   for (let i = done.length; i < plan.posts.length; i++) {
     const p = plan.posts[i];
     const record = {$type:POST, text:p.text, createdAt:new Date().toISOString()};

@@ -48,7 +48,7 @@ async function readJSON(url, signal) {
   if (!res.ok) throw Error('Record lookup failed');
   return res.json();
 }
-function restricted(labels) {
+export function restricted(labels) {
   const values = Array.isArray(labels) ? labels : labels?.values;
   return Array.isArray(values) && values.some(x => ['porn','sexual','nudity','graphic-media','!hide','!warn','!no-unauthenticated'].includes(x?.val));
 }
@@ -95,7 +95,7 @@ function facets(list) {
   return Array.isArray(list) ? list.slice(0,100).filter(f=>Number.isInteger(f?.index?.byteStart) && Number.isInteger(f?.index?.byteEnd)) : [];
 }
 // The post a Bluesky post quotes, reduced to what the gallery shows.
-function quoteOf(embed) {
+export function quoteOf(embed) {
   const type = embed?.$type || '';
   const q = /^app\.bsky\.embed\.recordWithMedia#view/.test(type) ? embed.record?.record
     : /^app\.bsky\.embed\.record#view/.test(type) ? embed.record : null;
@@ -106,9 +106,9 @@ function quoteOf(embed) {
   if (/#viewBlocked$/.test(qt)) return {status:'blocked',url};
   if (/#viewDetached$/.test(qt)) return {status:'detached',url};
   if (!/#viewRecord$/.test(qt)) return {status:'other',url:'',title:small(q.displayName || q.name || q.record?.name,180)};
-  if (restricted(q.labels) || restricted(q.author?.labels)) return {status:'withheld',url,uri:q.uri,author:author(q.author)};
+  if (restricted(q.labels) || restricted(q.author?.labels) || restricted(q.value?.labels)) return {status:'withheld',url,uri:q.uri,author:author(q.author)};
   const inner = (q.embeds || [])[0];
-  return {status:'ok', uri:q.uri, url, author:author(q.author), createdAt:small(q.value?.createdAt,40),
+  return {status:'ok', uri:q.uri, cid:q.cid, url, author:author(q.author), createdAt:small(q.value?.createdAt,40),
     text:small(q.value?.text,3000), facets:facets(q.value?.facets), ...embedMedia(inner?.media || inner)};
 }
 
