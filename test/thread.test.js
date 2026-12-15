@@ -153,3 +153,37 @@ test('bare quotes have empty text across stops and preserve authored numbers',as
   assert.equal(describeCard(tour,null,'',false).label,'Exhibition');
   assert.equal(describeCard(tour,null).label,'Exhibition · 2 stops');
 });
+
+test('no opening card: arbitrary first selection becomes the root, even after reload',async t=>{
+  const base=await prepare(t,[response(),post('end')],['new','end']);
+  const plan=selectContexts(base,base.contexts,true);
+  assert.deepEqual(batchIndices(plan,[],[]),[]);
+  assert.deepEqual(batchIndices(plan,[],[0]),[0]);
+  const records=[],done=[],sent=[];
+  const api={createRecord:async record=>{
+    records.push(record);
+    return {uri:uri('r'+records.length),cid:String(records.length)};
+  }};
+  await postThread(plan,api,done,()=>{},sent,[2]);
+  assert.equal(records.length,1);
+  assert.equal(records[0].reply,undefined);
+  assert.equal(records[0].embed.record.uri,uri('end'));
+  const saved={posts:done,indices:sent,omitOpening:true,total:3,contexts:plan.contexts,layout:plan.layout};
+  const job=resumeThread(base,saved);
+  assert.equal(job.plan.changed,false);
+  assert.equal(job.plan.posts.length,3);
+  assert.deepEqual(batchIndices(job.plan,job.sent,[2]),[]);
+  await postThread(job.plan,api,job.done,()=>{},job.sent,[1,0]);
+  assert.deepEqual(records.map(r=>r.embed.record.uri),['end','old','new'].map(uri));
+  assert.deepEqual(records[2].reply,{root:done[0],parent:job.done[1]});
+  assert.deepEqual(job.sent,[2,0,1]);
+});
+
+test('omitting the opening card frees one slot and respects compact quotes',async t=>{
+  const base=await prepare(t,[response()],Array(150).fill('new'));
+  assert.equal(selectContexts(base,[]).tooLong,true);
+  const plan=selectContexts(base,[],true);
+  assert.equal(plan.tooLong,false);
+  assert.equal(plan.posts.length,150);
+  assert.equal(plan.posts[0].embed.uri,uri('new'));
+});

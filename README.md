@@ -50,14 +50,14 @@ Links pasted into other apps show the standard Plinthy card (`og/site.png`): a s
 
 ## Posting an exhibition as a Bluesky thread
 
-Choose individual rows, **Next 5** (the first five unsent replies), or **Select all remaining**. The opening card goes out once with the first batch. Originals and responses have independent checkboxes. Each batch follows preview order. Skipped rows can be appended later, after the last reply Plinthy sent. Nothing is scheduled.
+Choose individual rows, **Next 5** (the first five unsent rows after any opening card), or **Select all remaining**. The optional opening card goes out once with the first batch. Uncheck **Include opening post** to start with the first selected work instead. This choice is saved when you post. Originals and responses have independent checkboxes. Each batch follows preview order. Skipped rows can be appended later, after the last reply Plinthy sent. Nothing is scheduled.
 
 To continue, open the same edition with the same account in the same browser and choose **Post as a Bluesky thread** again. Clearing site data or switching devices loses the saved thread references. Check Bluesky before retrying if a network error left the outcome uncertain.
 
 
-Any signed-in user sees **Post as a Bluesky thread** on a published edition or built-in example (overview and walk views, and after publishing). The thread goes to the signed-in account and credits the exhibition's curator (an @-mention when the edition records their handle). `dist/thread.js` plans every post first and shows the whole thread for review; nothing is sent until the curator presses the button.
+Any signed-in user sees **Post as a Bluesky thread** on a published edition or built-in example (overview and walk views, and after publishing). The thread goes to the signed-in account and the optional opening post credits the exhibition's curator (an @-mention when the edition records their handle). `dist/thread.js` plans every post first and shows the whole thread for review; nothing is sent until the curator presses the button.
 
-- Post 1 is the title, introduction, curator mention and edition link. Its link card carries the card designed in the thread dialog (automatic by default), drawn in the browser and uploaded as the card's image.
+- The optional opening post contains the title, introduction, curator mention and edition link. Its link card carries the card designed in the thread dialog (automatic by default), drawn in the browser and uploaded as the card's image.
 - Then a reply per work, in exhibition order, each replying to the previous post (`reply.root` is post 1). Curator notes, work labels and commentary are retained within 300 graphemes. Stop headings, counts and automatic numbering stay off the thread and its opening card.
 - The preview expands one level of visible Bluesky quotes by default. The original and response can each be shared as a bare quote. The previous work counts if it already supplies the original. Uncheck individual originals before posting to shorten the thread. Expanded posts count toward the 150-post limit. Resume uses the saved choices (no expansion for legacy runs). Run `node --test test/thread.test.js` to test without posting.
 - Bluesky posts are **quoted** (`app.bsky.embed.record`), never re-uploaded. If the author has a postgate that turns off quoting, the post is linked instead.
