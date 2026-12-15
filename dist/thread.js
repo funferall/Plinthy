@@ -48,11 +48,15 @@ function facetsFor(text, mention) {
   return facets.sort((a, b) => a.index.byteStart - b.index.byteStart);
 }
 
-async function postViews(uris) {
+async function postViews(uris, readPosts) {
   const views = new Map();
   for (let i = 0; i < uris.length; i += 25) {
     const params = new URLSearchParams();
     uris.slice(i, i + 25).forEach(u => params.append('uris', u));
+    if (readPosts) {
+      for (const p of await readPosts(params)) views.set(p.uri,p);
+      continue;
+    }
     const res = await fetch(APPVIEW + 'app.bsky.feed.getPosts?' + params, {credentials:'omit'});
     if (!res.ok) throw Error('Bluesky could not look up the exhibited posts. Try again.');
     for (const p of (await res.json()).posts || []) views.set(p.uri, p);
@@ -96,14 +100,14 @@ async function linkCard(a) {
 
 // Expand just the immediate original. Only use a visible AppView embed, never
 // reconstruct detached or blocked records from raw post references.
-function visible(view) {
-  return view && !restricted(view.labels) && !restricted(view.author?.labels)
-    && !restricted(view.record?.labels) && !view.author?.viewer?.blockedBy && !view.author?.viewer?.blocking;
+function visible(view, signedIn = false) {
+  return view?.cid && !restricted(view.labels,signedIn) && !restricted(view.author?.labels,signedIn)
+    && !restricted(view.record?.labels,signedIn) && !view.author?.viewer?.blockedBy && !view.author?.viewer?.blocking;
 }
 
-function contextFor(view) {
-  if (!visible(view)) return;
-  const q = quoteOf(view.embed);
+function contextFor(view,signedIn) {
+  if (!visible(view,signedIn)) return;
+  const q = quoteOf(view.embed,signedIn);
   if (q?.status === 'ok' && q.cid && isPost({atUri:q.uri}) && q.uri !== view.uri) return q;
 }
 
@@ -128,7 +132,7 @@ export function selectContexts(plan, selected, omitOpening = false) {
 // Build the whole thread without posting anything, so the poster can review it first.
 // target: {url, thumb, curator:{did?, name}} for the exhibition; account: the signed-in poster,
 // whose account the thread is posted to.
-export async function planThread(t, target, account) {
+export async function planThread(t, target, account, readPosts) {
   const editionUrl = target.url;
   const works = t.stops.map(s => {
     const order = s.items.map((_, k) => k);
@@ -136,19 +140,24 @@ export async function planThread(t, target, account) {
     return order.map(k => s.items[k]).filter(a => a.sourceStatus !== 'removed');
   });
   const postUris = [...new Set(works.flat().filter(isPost).map(a => a.atUri))];
-  const views = await postViews(postUris);
+  const views = await postViews(postUris,readPosts);
+  // Only this private preview can override a cached signed-out result.
+  const signedIn = !!readPosts;
+  const canSee = uri => visible(views.get(uri),signedIn);
+  const unavailable = a => a.sourceStatus === 'removed' ||
+    (isPost(a) && signedIn ? !canSee(a.atUri) : ['gone','withheld'].includes(a.sourceStatus));
   const originals = new Map();
   const unavailableUris = new Set(t.stops.flatMap(s => s.items)
-    .filter(a => ['gone','withheld','removed'].includes(a.sourceStatus)).map(a => a.atUri));
+    .filter(unavailable).map(a => a.atUri));
   for (const view of views.values()) {
     if (unavailableUris.has(view.uri)) continue;
-    const q = contextFor(view);
-    if (q && !unavailableUris.has(q.uri) && (!views.has(q.uri) || visible(views.get(q.uri)))) originals.set(view.uri, q);
+    const q = contextFor(view,signedIn);
+    if (q && !unavailableUris.has(q.uri) && (!views.has(q.uri) || canSee(q.uri))) originals.set(view.uri, q);
   }
   const extra = new Set([...originals.values()].map(q => q.uri));
-  const gateUris = new Set([...postUris.filter(u => visible(views.get(u))), ...extra]);
+  const gateUris = new Set([...postUris.filter(canSee), ...extra]);
   const gated = new Set((await Promise.all([...gateUris].map(async u =>
-    (await quotingDisabled(u, extra.has(u))) ? u : ''))).filter(Boolean));
+    (await quotingDisabled(u, true)) ? u : ''))).filter(Boolean));
 
   // Credit the curator: the poster themselves, or a mention of the edition's author when known.
   const own = target.curator?.did === account.did;
@@ -172,23 +181,23 @@ export async function planThread(t, target, account) {
   works.forEach((items, n) => {
     const stop = t.stops[n];
     if (!items.length) {
-      const text = fit(stop.note, LIMIT) || '(No works available.)';
-      posts.push({text, facets:facetsFor(text), label:'No works available'});
+      const text = fit(stop.note, LIMIT);
+      posts.push({text, facets:facetsFor(text), disabled:!text, label:'No works available'});
       return;
     }
     items.forEach((a, idx) => {
       const noteText = idx === 0 ? stop.note : '';
       const commentary = [a.displayTitle, a.commentary].filter(Boolean).join('\n\n');
       let embed, label, link = '';
-      const unavailable = ['gone', 'withheld'].includes(a.sourceStatus);
+      const hidden = unavailable(a);
       if (isPost(a)) {
         const view = views.get(a.atUri);
         const author = view?.author?.handle ? '@' + view.author.handle : 'its author';
-        if (unavailable || !visible(view)) label = 'Work no longer available: posted as text only';
-        else if (gated.has(a.atUri)) { link = a.url; label = `Links to ${author}’s post (they don’t allow quotes)`; }
+        if (hidden || !canSee(a.atUri)) label = 'Unavailable to this account or restricted · skipped';
+        else if (gated.has(a.atUri)) { link = threadUrl([{uri:a.atUri}]); label = `Links to ${author}’s post (quoting disabled or unverified)`; }
         else { embed = {kind:'quote', uri:view.uri, cid:view.cid}; label = `Quotes ${author}’s post`; }
-      } else if (unavailable || !https(a.url)) {
-        label = 'Work no longer available: posted as text only';
+      } else if (hidden || !https(a.url)) {
+        label = 'Work unavailable · skipped';
       } else if (a.kind === 'Image') {
         // A picture from elsewhere on the web: posted as an image, with its source linked.
         link = a.url;
@@ -198,12 +207,12 @@ export async function planThread(t, target, account) {
         embed = cards.get(a);
         label = `Link card: ${hostOf(a.url)}` + (embed.thumb ? ' (with its preview image)' : '');
       }
-      const note = !embed && !link ? '(This work is no longer available.)' : '';
-      const text = compose('', [noteText, commentary, note].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
-      const preview = unavailable ? '' : isPost(a)
-        ? (visible(views.get(a.atUri)) ? views.get(a.atUri).record?.text : '')
+      const disabled = !embed && !link;
+      const text = compose('', [noteText, commentary].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
+      const preview = hidden ? '' : isPost(a)
+        ? (canSee(a.atUri) ? views.get(a.atUri).record?.text : '')
         : a.title;
-      const work = {text, facets:facetsFor(text), embed, label, preview:fit(preview, 140)};
+      const work = {disabled, text, facets:facetsFor(text), embed, label, preview:fit(preview, 140)};
       const q = originals.get(a.atUri);
       if (q && (embed?.kind === 'quote' || link) && posts.at(-1).source !== q.uri) {
         const credit = q.author.handle ? '@' + q.author.handle : 'the author';
@@ -299,7 +308,7 @@ export function resumeThread(base, saved) {
 export function batchIndices(plan, sent, selected) {
   const skip = new Set(sent);
   const wanted = new Set(selected);
-  return plan.posts.map((_, i) => i).filter(i => !skip.has(i) && ((!plan.omitOpening && i === 0) || wanted.has(i)));
+  return plan.posts.map((_, i) => i).filter(i => !plan.posts[i].disabled && !skip.has(i) && ((!plan.omitOpening && i === 0) || wanted.has(i)));
 }
 
 // Read the poster's own records newest first, through the last confirmed Plinthy

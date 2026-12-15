@@ -37,7 +37,7 @@ function fromPage(url) {
 }
 function sourcePage(atUri) {
   const {repo, collection, key} = parts(atUri);
-  if (collection === POST) return 'https://bsky.app/profile/' + encodeURIComponent(repo) + '/post/' + encodeURIComponent(key);
+  if (collection === POST) return 'https://bsky.app/profile/' + encodeURIComponent(repo).replace(/%3A/gi, ':') + '/post/' + encodeURIComponent(key);
   return 'https://pdsls.dev/at:/' + repo + '/' + collection + '/' + key;
 }
 function endpoint(base, method, params) {
@@ -48,9 +48,9 @@ async function readJSON(url, signal) {
   if (!res.ok) throw Error('Record lookup failed');
   return res.json();
 }
-export function restricted(labels) {
+export function restricted(labels, signedIn = false) {
   const values = Array.isArray(labels) ? labels : labels?.values;
-  return Array.isArray(values) && values.some(x => ['porn','sexual','nudity','graphic-media','!hide','!warn','!no-unauthenticated'].includes(x?.val));
+  return Array.isArray(values) && values.some(x => !(signedIn && x?.val === '!no-unauthenticated') && ['porn','sexual','nudity','graphic-media','!hide','!warn','!no-unauthenticated'].includes(x?.val));
 }
 
 export function fallbackItem(input) {
@@ -95,7 +95,7 @@ function facets(list) {
   return Array.isArray(list) ? list.slice(0,100).filter(f=>Number.isInteger(f?.index?.byteStart) && Number.isInteger(f?.index?.byteEnd)) : [];
 }
 // The post a Bluesky post quotes, reduced to what the gallery shows.
-export function quoteOf(embed) {
+export function quoteOf(embed, signedIn = false) {
   const type = embed?.$type || '';
   const q = /^app\.bsky\.embed\.recordWithMedia#view/.test(type) ? embed.record?.record
     : /^app\.bsky\.embed\.record#view/.test(type) ? embed.record : null;
@@ -106,7 +106,7 @@ export function quoteOf(embed) {
   if (/#viewBlocked$/.test(qt)) return {status:'blocked',url};
   if (/#viewDetached$/.test(qt)) return {status:'detached',url};
   if (!/#viewRecord$/.test(qt)) return {status:'other',url:'',title:small(q.displayName || q.name || q.record?.name,180)};
-  if (restricted(q.labels) || restricted(q.author?.labels) || restricted(q.value?.labels)) return {status:'withheld',url,uri:q.uri,author:author(q.author)};
+  if (q.author?.viewer?.blocking || q.author?.viewer?.blockedBy || restricted(q.labels,signedIn) || restricted(q.author?.labels,signedIn) || restricted(q.value?.labels,signedIn)) return {status:'withheld',url,uri:q.uri,author:author(q.author)};
   const inner = (q.embeds || [])[0];
   return {status:'ok', uri:q.uri, cid:q.cid, url, author:author(q.author), createdAt:small(q.value?.createdAt,40),
     text:small(q.value?.text,3000), facets:facets(q.value?.facets), ...embedMedia(inner?.media || inner)};

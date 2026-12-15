@@ -6,7 +6,8 @@ let session;
 let account;
 // Must stay within the scope in oauth-client-metadata.json, or Bluesky rejects sign-in (invalid_scope).
 const DIRECTORY_SCOPE='repo:'+COLLECTION+'?action=update';
-const THREAD_SCOPES = ['repo:app.bsky.feed.post?action=create','blob:image/*'];
+const READ_POSTS = 'rpc:app.bsky.feed.getPosts?aud=did:web:api.bsky.app%23bsky_appview';
+const THREAD_SCOPES = ['repo:app.bsky.feed.post?action=create','blob:image/*',READ_POSTS];
 const SCOPE = ['atproto',PUBLISH_SCOPE,DIRECTORY_SCOPE,...DELETE_SCOPES,...THREAD_SCOPES].join(' ');
 
 async function getClient() {
@@ -103,6 +104,27 @@ export async function enablePublishing() {
   // Accounts signed in before Plinthy asked for everything at sign-in: one grant covers publishing
   // and thread posting, so re-authorizing for one never drops the other.
   await oauth.signInRedirect(account.did,{scope:SCOPE,signal:AbortSignal.timeout(15000)});
+}
+
+// Read through the poster's PDS. Never substitute public data on a failed grant.
+export async function readThreadPosts(did, params) {
+  const reader=session;
+  if (!reader || reader.sub!==did) throw Error('Sign in again before composing this thread.');
+  const grantError=()=>Object.assign(Error('Allow Plinthy to look up posts as your signed-in Bluesky account, then reopen the thread preview.'),{needsGrant:true});
+  const granted=(await reader.getTokenInfo()).scope.split(/\s+/);
+  if (!granted.some(scope=>scope==='transition:generic' || scope===READ_POSTS ||
+      scope.split('?')[0]==='rpc:app.bsky.feed.getPosts' &&
+      new URLSearchParams(scope.split('?')[1]).get('aud')==='did:web:api.bsky.app#bsky_appview')) throw grantError();
+  const response=await reader.fetchHandler('/xrpc/app.bsky.feed.getPosts?'+params,{
+    headers:{'atproto-proxy':'did:web:api.bsky.app#bsky_appview'},
+    cache:'no-store', signal:AbortSignal.timeout(20000)
+  });
+  if (response.status===401 || response.status===403)
+    throw grantError();
+  if (!response.ok) throw Error('Bluesky could not load posts for this account. Please try again.');
+  const {posts}=await response.json();
+  if (!Array.isArray(posts) || reader!==session) throw Error('Reopen the preview to check these posts again.');
+  return posts;
 }
 
 // Posting to the curator's own Bluesky account, for thread.js.
