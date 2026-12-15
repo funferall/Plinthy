@@ -2,7 +2,7 @@
 //
 // Shape: an opening post (title, introduction, link to the edition) followed by works and their optional originals,
 // in exhibition order, each replying to the previous post. The first work of a stop carries the
-// stop heading and note. Works are never re-uploaded:
+// curator’s note, without a heading. Works are never re-uploaded:
 //  - Bluesky posts are quoted (their images, video and author stay theirs, and a deleted post
 //    disappears from the thread too). If the author has turned off quoting, the post is linked.
 //  - Web pages get a link card with their preview image, as Bluesky's composer would make.
@@ -18,7 +18,6 @@ export const MAX_POSTS = 150;
 const LIMIT = 300;
 const segmenter = new Intl.Segmenter(undefined, {granularity:'grapheme'});
 const encoder = new TextEncoder();
-const pad = n => String(n).padStart(2, '0');
 
 const graphemes = s => [...segmenter.segment(s)].map(g => g.segment);
 const length = s => graphemes(s).length;
@@ -157,8 +156,7 @@ export async function planThread(t, target, account) {
   const curatorHandle = own ? account.handle : (target.curator?.did && /^@[a-z0-9.-]+\.[a-z]+$/i.test(named) ? named.slice(1) : '');
   const mention = curatorHandle ? {handle:curatorHandle, did:own ? account.did : target.curator.did} : undefined;
   const credit = curatorHandle ? '@' + curatorHandle : fit(named, 60);
-  const stopsLabel = t.stops.length + (t.stops.length === 1 ? ' stop' : ' stops');
-  const tail = `\n\n${credit ? 'Curated by ' + credit + ' · ' : ''}${stopsLabel}\n${editionUrl}`;
+  const tail = '\n\n' + (credit ? 'Curated by ' + credit + '\n' : '') + editionUrl;
   const opening = compose(t.title || 'Untitled exhibition', t.description || '', tail);
   const posts = [{
     text:opening, facets:facetsFor(opening, mention),
@@ -173,15 +171,14 @@ export async function planThread(t, target, account) {
 
   works.forEach((items, n) => {
     const stop = t.stops[n];
-    const heading = `${pad(n + 1)}/${pad(t.stops.length)} · ${stop.title || 'Stop ' + (n + 1)}`;
     if (!items.length) {
-      const text = compose(heading, [stop.note, '(The works in this stop aren’t shown.)'].filter(Boolean).join('\n\n'));
-      posts.push({text, facets:facetsFor(text), label:'Stop heading only: its works aren’t shown'});
+      const text = fit(stop.note, LIMIT) || '(No works available.)';
+      posts.push({text, facets:facetsFor(text), label:'No works available'});
       return;
     }
     items.forEach((a, idx) => {
-      const head = idx === 0 ? heading : (a.displayTitle || `${pad(n + 1)} · ${idx + 1}/${items.length}`);
-      const body = [idx === 0 ? stop.note : '', idx === 0 ? a.displayTitle : '', a.commentary].filter(Boolean).join('\n\n');
+      const noteText = idx === 0 ? stop.note : '';
+      const commentary = [a.displayTitle, a.commentary].filter(Boolean).join('\n\n');
       let embed, label, link = '';
       const unavailable = ['gone', 'withheld'].includes(a.sourceStatus);
       if (isPost(a)) {
@@ -202,20 +199,17 @@ export async function planThread(t, target, account) {
         label = `Link card: ${hostOf(a.url)}` + (embed.thumb ? ' (with its preview image)' : '');
       }
       const note = !embed && !link ? '(This work is no longer available.)' : '';
-      const text = compose(head, [body, note].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
+      const text = compose('', [noteText, commentary, note].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
       const preview = unavailable ? '' : isPost(a)
         ? (visible(views.get(a.atUri)) ? views.get(a.atUri).record?.text : '')
         : a.title;
       const work = {text, facets:facetsFor(text), embed, label, preview:fit(preview, 140)};
       const q = originals.get(a.atUri);
       if (q && (embed?.kind === 'quote' || link) && posts.at(-1).source !== q.uri) {
-        const number = pad(n + 1) + ' · ' + (idx + 1);
         const credit = q.author.handle ? '@' + q.author.handle : 'the author';
         const linked = gated.has(q.uri);
-        const originalText = compose((idx ? '' : heading + '\n\n') + number + 'a · Original',
-          idx ? '' : stop.note, linked ? '\n' + q.url : '');
-        const responseText = compose(number + 'b · Response',
-          [a.displayTitle, a.commentary].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
+        const originalText = compose('', noteText, linked ? '\n' + q.url : '');
+        const responseText = compose('', commentary, link ? '\n' + link : '');
         work.pair = {
           key:posts.length + '|' + a.atUri + '|' + q.uri,
           original:{preview:fit(q.text, 140), text:originalText, facets:facetsFor(originalText),

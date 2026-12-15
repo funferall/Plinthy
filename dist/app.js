@@ -634,8 +634,8 @@ function threadTarget(){
 const cardFor=key=>read('cards',{})[key]||null;
 function rememberCard(key,spec){write('cards',{...read('cards',{}),[key]:spec||undefined})}
 // Mount the card designer; the design is remembered for the exhibition.
-function cardDesigner(root,t,key){
- return mountCardDesigner(root,{t,cover:cover(t),initial:cardFor(key),onChange:spec=>rememberCard(key,spec)});
+function cardDesigner(root,t,key,showStops=true){
+ return mountCardDesigner(root,{t,showStops,cover:cover(t),initial:cardFor(key),onChange:spec=>rememberCard(key,spec)});
 }
 function saveThread(job){
  const {key,plan,done,sent}=job;
@@ -705,8 +705,8 @@ async function threadPreview(){
   }
   const pairs=plan.works.filter(w=>w.pair);
   const choices=!done.length&&pairs.length?'<details id="threadContexts"><summary>Include quoted originals ('+pairs.length+')</summary><p class="sub">Bluesky hides quotes inside quotes. Choose which originals get their own rows before starting. Changing this clears the batch selection.</p>'
-   +pairs.map(w=>'<label style="display:block"><input type="checkbox" checked> '+esc(w.pair.response.text.split(' · Response')[0])+' · '+esc(w.pair.original.label)+'</label>').join('')+'</details>':'';
-  modal('Post as a Bluesky thread','<p class="sub">Choose posts for @'+esc(account.handle)+'. Each batch follows exhibition order and replies to the end of the thread. Return here in this browser to add more. Nothing posts automatically.</p>'
+   +pairs.map(w=>'<label style="display:block"><input type="checkbox" checked> '+esc(w.preview || w.label)+' · '+esc(w.pair.original.label)+'</label>').join('')+'</details>':'';
+  modal('Post as a Bluesky thread','<p class="sub">Choose posts for @'+esc(account.handle)+'. Each batch follows exhibition order and replies to the end of the thread. Return here in this browser to add more. Numbers in this preview stay in Plinthy. Nothing posts automatically.</p>'
    +open+(plan.posts.some(p=>p.embed?.kind==='image')?'<p>Images from other websites are uploaded with your post, with their source linked.</p>':'')
    +choices+(done.length?'':'<details class="card-design-wrap"><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>')
    +'<div class="actions" id="batchTools"><button class="textlink" value="5">Next 5</button><button class="textlink" value="all">Select all remaining</button><button class="textlink" value="0">Clear selection</button></div>'
@@ -727,7 +727,7 @@ async function threadPreview(){
    renderThreadPlan(job);
   });
   if(!done.length){
-   const designer=cardDesigner($('#cardDesign'),target.t,designKey);
+   const designer=cardDesigner($('#cardDesign'),target.t,designKey,false);
    plan.posts[0].embed.thumbBlob=()=>designer.blob();
   }
  }catch(error){const el=$('#threadStatus');if(el)el.textContent=error.message||'The thread could not be prepared.'}

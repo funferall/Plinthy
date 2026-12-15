@@ -54,7 +54,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // Mounts the designer in `root`. cover: the exhibition's cover picture, for the automatic card.
 // onChange(spec|null) runs whenever the design changes; `initial` restores a saved spec.
 // Returns {spec(), blob()}: blob() resolves to the current card as a JPEG.
-export function mountCardDesigner(root, {t, cover = '', initial, onChange}) {
+export function mountCardDesigner(root, {t, cover = '', initial, onChange, showStops = true}) {
   const pictures = cardPictures(t), sources = quoteSources(t);
   let spec = initial && typeof initial === 'object' ? {...initial} : null;
   let timer, drawn, previewUrl = '';
@@ -63,7 +63,7 @@ export function mountCardDesigner(root, {t, cover = '', initial, onChange}) {
 
   // Draw the current design; the preview shows the newest drawing that finished.
   function draw() {
-    const mine = drawn = renderCard(t, spec, cover);
+    const mine = drawn = renderCard(t, spec, cover, showStops);
     root.querySelector('.card-preview')?.classList.add('loading');
     mine.then(blob => {
       if (mine !== drawn || !root.isConnected) return;
