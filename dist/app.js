@@ -639,7 +639,7 @@ function cardDesigner(root,t,key,showStops=true){
 }
 function saveThread(job){
  const {key,plan,done,sent}=job;
- const state={posts:done,indices:sent,total:plan.posts.length,contexts:plan.contexts,layout:plan.layout};
+ const state={posts:done,indices:sent,omitOpening:plan.omitOpening,total:plan.posts.length,contexts:plan.contexts,layout:plan.layout};
  localStorage.setItem('plinthy.threads',JSON.stringify({...read('threads',{}),[key]:state}));
  job.saved=JSON.stringify(state);
 }
@@ -655,9 +655,9 @@ function renderThreadPlan(job){
  const {plan,done,sent,selected}=job,n=plan.posts.length;
  const list=$('#threadList');
  list.innerHTML=plan.posts.map((p,i)=>{
-  const posted=sent.includes(i);
-  const check='<input type="checkbox" value="'+i+'"'+(posted||!i||selected.has(i)?' checked':'')+(posted||!i||plan.changed?' disabled':'')+'>';
-  return '<li'+(posted?' class="posted"':'')+'><label>'+check+' '+(posted?'Posted':i?'Include in batch':'Opening · included once')
+  const posted=sent.includes(i),opening=!plan.omitOpening&&i===0;
+  const check='<input type="checkbox" value="'+i+'"'+(posted||opening||selected.has(i)?' checked':'')+(posted||opening||plan.changed?' disabled':'')+'>';
+  return '<li'+(posted?' class="posted"':'')+'><label>'+check+' '+(posted?'Posted':opening?'Opening · included once':'Include in batch')
     +'<span class="thread-copy">'+esc(p.text)+'</span><span class="meta">'+esc(p.label)+'</span>'
     +(p.preview?'<span class="thread-source">'+esc(p.preview)+'</span>':'')+'</label></li>';
  }).join('');
@@ -708,11 +708,22 @@ async function threadPreview(){
    +pairs.map(w=>'<label style="display:block"><input type="checkbox" checked> '+esc(w.preview || w.label)+' · '+esc(w.pair.original.label)+'</label>').join('')+'</details>':'';
   modal('Post as a Bluesky thread','<p class="sub">Choose posts for @'+esc(account.handle)+'. Each batch follows exhibition order and replies to the end of the thread. Return here in this browser to add more. Numbers in this preview stay in Plinthy. Nothing posts automatically.</p>'
    +open+(plan.posts.some(p=>p.embed?.kind==='image')?'<p>Images from other websites are uploaded with your post, with their source linked.</p>':'')
-   +choices+(done.length?'':'<details class="card-design-wrap"><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>')
+   +choices+(done.length?'':'<label class="directory-choice"><input type="checkbox" id="threadOpening" checked> Include opening post with Plinthy card and link</label>'
+    +'<p class="meta">Turn this off to start the thread with the first post you select.</p>'
+    +'<details class="card-design-wrap" id="threadCard"><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>')
    +'<div class="actions" id="batchTools"><button class="textlink" value="5">Next 5</button><button class="textlink" value="all">Select all remaining</button><button class="textlink" value="0">Clear selection</button></div>'
    +'<ol class="thread-plan" id="threadList"></ol><p id="threadCount" aria-live="polite"></p><div id="threadActions" class="actions"></div>'
    +'<p class="error" id="threadStatus" role="status"></p>');
   renderThreadPlan(job);
+  $('#threadOpening')?.addEventListener('change',event=>{
+   const omit=!event.target.checked;
+   if(omit===job.plan.omitOpening)return;
+   // Shift the selected rows with the preview, keeping the same works checked.
+   job.selected=new Set([...job.selected].map(i=>i+(omit?-1:1)));
+   job.plan=selectContexts(base,job.plan.contexts,omit);
+   $('#threadCard').hidden=omit;
+   renderThreadPlan(job);
+  });
   $('#batchTools').onclick=event=>{
    if(!event.target.matches('button'))return;
    const value=event.target.value;
@@ -722,7 +733,7 @@ async function threadPreview(){
   };
   $('#threadContexts')?.addEventListener('change',event=>{
    const boxes=event.currentTarget.querySelectorAll('input');
-   job.plan=selectContexts(base,pairs.filter((w,i)=>boxes[i].checked).map(w=>w.pair.key));
+   job.plan=selectContexts(base,pairs.filter((w,i)=>boxes[i].checked).map(w=>w.pair.key),job.plan.omitOpening);
    job.selected.clear();
    renderThreadPlan(job);
   });
@@ -738,7 +749,7 @@ async function postCurrentThread(){
  const start=job.done.length,batch=batchIndices(job.plan,job.sent,job.selected);
  if(!batch.length)return;
  postingThread=true;
- document.querySelectorAll('#threadContexts input,#threadList input,#batchTools button').forEach(el=>el.disabled=true);
+ document.querySelectorAll('#threadOpening,#threadContexts input,#threadList input,#batchTools button').forEach(el=>el.disabled=true);
  button.disabled=true;
  status.textContent='Posting 1 of '+batch.length+'…';
  try{

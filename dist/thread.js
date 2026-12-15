@@ -109,10 +109,10 @@ function contextFor(view) {
 
 // Save choices by position AND source. Resuming by post count alone could
 // otherwise skip a response if an earlier quote disappeared between attempts.
-export function selectContexts(plan, selected) {
+export function selectContexts(plan, selected, omitOpening = false) {
   const wanted = selected && new Set(selected);
   const posts = [], contexts = [];
-  for (const work of plan.works) {
+  for (const work of omitOpening ? plan.works.slice(1) : plan.works) {
     const pair = work.pair;
     if (!pair || (wanted && !wanted.has(pair.key))) {
       posts.push(work);
@@ -122,7 +122,7 @@ export function selectContexts(plan, selected) {
     posts.push(pair.original, pair.response);
   }
   const changed = selected && JSON.stringify(selected) !== JSON.stringify(contexts);
-  return {...plan, posts, contexts, changed:!!changed, tooLong:posts.length > MAX_POSTS};
+  return {...plan, posts, contexts, omitOpening, changed:!!changed, tooLong:posts.length > MAX_POSTS};
 }
 
 // Build the whole thread without posting anything, so the poster can review it first.
@@ -286,12 +286,12 @@ async function buildEmbed(embed, api) {
 // so skipping a row doesn't change the next reply's parent.
 export function resumeThread(base, saved) {
   const done = [...(saved?.posts || [])];
-  const plan = done.length ? selectContexts(base, saved.contexts || []) : base;
+  const plan = done.length ? selectContexts(base, saved.contexts || [], saved.omitOpening === true) : base;
   // Before manual selection every saved run was a contiguous prefix.
   const sent = saved?.indices ? [...saved.indices] : done.map((_, i) => i);
   if (done.length && (saved.total && saved.total !== plan.posts.length ||
       saved.layout && JSON.stringify(saved.layout) !== JSON.stringify(plan.layout) ||
-      sent.length !== done.length || sent[0] !== 0 || new Set(sent).size !== sent.length ||
+      sent.length !== done.length || (!plan.omitOpening && sent[0] !== 0) || new Set(sent).size !== sent.length ||
       sent.some(i => !Number.isInteger(i) || !plan.posts[i]))) plan.changed = true;
   return {plan, done, sent};
 }
@@ -299,7 +299,7 @@ export function resumeThread(base, saved) {
 export function batchIndices(plan, sent, selected) {
   const skip = new Set(sent);
   const wanted = new Set(selected);
-  return plan.posts.map((_, i) => i).filter(i => !skip.has(i) && (i === 0 || wanted.has(i)));
+  return plan.posts.map((_, i) => i).filter(i => !skip.has(i) && ((!plan.omitOpening && i === 0) || wanted.has(i)));
 }
 
 export async function postThread(plan, api, done, onProgress,
