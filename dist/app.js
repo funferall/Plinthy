@@ -663,7 +663,8 @@ function showContinuation(job,tails){
 }
 function updateBatch(job){
  const n=batchIndices(job.plan,job.sent,job.selected).length;
- $('#threadCount').textContent=job.done.length+' of '+job.plan.posts.length+' posted · '+n+' in this batch';
+ const skipped=job.plan.posts.filter((p,i)=>p.disabled&&!job.sent.includes(i)).length;
+ $('#threadCount').textContent=job.done.length+' of '+(job.plan.posts.length-skipped)+' posted · '+n+' in this batch'+(skipped?' · '+skipped+' skipped':'');
  const button=$('[data-do="threadPost"]');
  if(!button)return;
  button.disabled=!n||!!(job.done.length&&!job.parent);
@@ -674,8 +675,8 @@ function renderThreadPlan(job){
  const list=$('#threadList');
  list.innerHTML=plan.posts.map((p,i)=>{
   const posted=sent.includes(i),opening=!plan.omitOpening&&i===0;
-  const check='<input type="checkbox" value="'+i+'"'+(posted||opening||selected.has(i)?' checked':'')+(posted||opening||plan.changed?' disabled':'')+'>';
-  return '<li'+(posted?' class="posted"':'')+'><label>'+check+' '+(posted?'Posted':opening?'Opening · included once':'Include in batch')
+  const check='<input type="checkbox" value="'+i+'"'+(posted||opening||selected.has(i)?' checked':'')+(posted||opening||p.disabled||plan.changed?' disabled':'')+'>';
+  return '<li'+(posted?' class="posted"':'')+'><label>'+check+' '+(posted?'Posted':p.disabled?'Skipped':opening?'Opening · included once':'Include in batch')
     +'<span class="thread-copy">'+esc(p.text)+'</span><span class="meta">'+esc(p.label)+'</span>'
     +(p.preview?'<span class="thread-source">'+esc(p.preview)+'</span>':'')+'</label></li>';
  }).join('');
@@ -710,7 +711,8 @@ async function threadPreview(){
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
  try{
   await enrich(target.t,target.t.stops,locals.includes(target.t));
-  const base=await planThread(target.t,target,account);
+  const {readThreadPosts}=await auth();
+  const base=await planThread(target.t,target,account,params=>readThreadPosts(account.did,params));
   if(!dialog.open||!$('#threadStatus'))return;
   const saved=read('threads',{})[target.key];
   const job={...resumeThread(base,saved),key:target.key,selected:new Set(),saved:JSON.stringify(saved)};
@@ -767,7 +769,11 @@ async function threadPreview(){
    const designer=cardDesigner($('#cardDesign'),target.t,designKey,false);
    plan.posts[0].embed.thumbBlob=()=>designer.blob();
   }
- }catch(error){const el=$('#threadStatus');if(el)el.textContent=error.message||'The thread could not be prepared.'}
+ }catch(error){
+  const el=$('#threadStatus');
+  if(el)el.textContent=error.message||'The thread could not be prepared.';
+  if(el&&error.needsGrant)el.insertAdjacentHTML('afterend','<button class="btn fill" data-do="enablePublishing">Authorize Bluesky post lookup</button>');
+ }
 }
 async function postCurrentThread(){
  if(postingThread)return;
@@ -797,8 +803,8 @@ async function postCurrentThread(){
   if(navigator.locks)await navigator.locks.request('plinthy.thread.'+job.key,send);
   else await send();
   if(!status.isConnected||!dialog.open)return;
-  const left=job.plan.posts.length-job.done.length;
-  modal(left?'Batch posted':'Thread posted','<p class="sub">'+job.done.length+' of '+job.plan.posts.length+' posts are on Bluesky.'+(left?' Return to “Post as a Bluesky thread” in this browser whenever you’re ready to add more.':'')+'</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(job.done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a></div>');
+  const left=batchIndices(job.plan,job.sent,job.plan.posts.keys()).length;
+  modal(left?'Batch posted':'Thread posted','<p class="sub">'+job.done.length+' of '+(job.done.length+left)+' available posts are on Bluesky.'+(left?' Return to “Post as a Bluesky thread” in this browser whenever you’re ready to add more.':'')+'</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(job.done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a></div>');
  }catch(error){
   status.textContent=(job.done.length?'Posted '+job.done.length+' in total. ':'')+error.message;
   if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Allow posting to Bluesky';button.disabled=false}

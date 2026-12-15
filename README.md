@@ -63,10 +63,10 @@ Any signed-in user sees **Post as a Bluesky thread** on a published edition or b
 - Bluesky posts are **quoted** (`app.bsky.embed.record`), never re-uploaded. If the author has a postgate that turns off quoting, the post is linked instead.
 - Web pages get a link card with their preview image from Bluesky's cardyb proxy, as Bluesky's composer does.
 - Direct image links are posted as images with alt text and aspect ratio, re-encoded under 1 MB, with the source URL in the text. Only hosts that allow cross-origin reads can be fetched; for others the post gets a link card to the image.
-- Gone and withheld works are posted as text only, or left out; an empty stop keeps its note or a short availability message.
+- The composer reads posts through the signed-in account. Signed-in-only quotes stay native references. Missing, blocked and otherwise restricted rows are disabled and skipped, with their positions preserved for resume.
 - Progress is saved in localStorage after each confirmed post. Threads are capped at 150 posts.
 
-OAuth: sign-in asks for everything at once (older sessions get one "Authorize" step): `atproto`, create and update for `party.funferall.plinthy.exhibition`, delete for it and both legacy collections, `repo:app.bsky.feed.post?action=create` and `blob:image/*`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
+OAuth: sign-in asks for everything at once (older sessions get one "Authorize" step): `atproto`, create and update for `party.funferall.plinthy.exhibition`, delete for it and both legacy collections, `repo:app.bsky.feed.post?action=create`, `blob:image/*` and `rpc:app.bsky.feed.getPosts?aud=did:web:api.bsky.app%23bsky_appview`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
 
 ## Moderation
 

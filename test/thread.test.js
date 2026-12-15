@@ -187,3 +187,51 @@ test('omitting the opening card frees one slot and respects compact quotes',asyn
   assert.equal(plan.posts.length,150);
   assert.equal(plan.posts[0].embed.uri,uri('new'));
 });
+
+const signedOnly=[{val:'!no-unauthenticated'}];
+async function signedPlan(t, views, gate='') {
+  await prepare(t,[],[],gate);
+  const items=views.map(p=>({atUri:p.uri,sourceStatus:'withheld'}));
+  items.push({atUri:uri('missing'),sourceStatus:'gone'});
+  return planThread({title:'Vertigo',stops:[{items}]},{url:'https://example.org'},{did},async params=>{
+    assert.deepEqual(params.getAll('uris'),items.map(a=>a.atUri));
+    return views;
+  });
+}
+
+test('private composer can quote signed-in-only posts and originals without copying text',async t=>{
+  const gatedAuthor={...author,labels:signedOnly};
+  const p=await signedPlan(t,[{...response({...original,author:gatedAuthor}),author:gatedAuthor,record:{text:'Private preview'}}]);
+  assert.deepEqual(p.posts.slice(1,3).map(x=>x.embed.uri),[uri('old'),uri('new')]);
+  assert.equal(p.posts[2].preview,'Private preview');
+  const records=[];
+  await postThread(selectContexts(p,p.contexts,true),{createRecord:async r=>{records.push(r);return post('r'+records.length)}},[],()=>{});
+  assert.deepEqual(records.map(r=>r.text),['','']);
+  assert.deepEqual(records.map(r=>r.embed.record.cid),['cid-old','cid-new']);
+  assert.ok(!JSON.stringify(records).includes('Private preview'));
+});
+
+test('blocked, missing, and other restricted sources can never send placeholders',async t=>{
+  const p=await signedPlan(t,[
+    {...post('a'),author:{...author,viewer:{blockedBy:true}}},
+    {...post('b'),author:{...author,viewer:{blocking:'at://block'}}},
+    {...post('c'),labels:[...signedOnly,{val:'!warn'}]},
+    {...post('d'),record:{labels:{values:[{val:'!hide'}]}}},
+  ]);
+  const noCard=selectContexts(p,[],true);
+  assert.ok(noCard.posts.every(x=>x.disabled&&!x.text));
+  assert.deepEqual(batchIndices(noCard,[],noCard.posts.keys()),[]);
+  await postThread(noCard,{createRecord:()=>assert.fail('must skip')},[],()=>{});
+});
+
+test('disabled quotes stay clickable links using the canonical DID',async t=>{
+  const p=await signedPlan(t,[{...post('a'),labels:signedOnly}],'a');
+  assert.equal(p.posts[1].embed,undefined);
+  assert.equal(p.posts[1].text,'https://bsky.app/profile/'+did+'/post/a');
+  assert.equal(p.posts[1].facets[0].features[0].uri,p.posts[1].text);
+});
+
+test('signed lookup errors do not silently fall back to public data',async()=>{
+  await assert.rejects(planThread({stops:[{items:[{atUri:uri('a')}]}]},{url:'https://example.org'},{did},
+    async()=>{throw Error('authorization required')}),/authorization required/);
+});
