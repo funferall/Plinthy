@@ -25,16 +25,17 @@ async function prepare(t, views, keys = ['new'], gate = '', status) {
   return planThread({title:'Vertigo',stops:[{title:'Babel',note:'Say it again.',items}]}, {url:'https://example.org'}, {did});
 }
 
-test('original precedes response, with heading and note only once',async t=>{
+test('original precedes response, with only curator text',async t=>{
   const p = await prepare(t,[response()]);
   assert.deepEqual(p.posts.slice(1).map(x=>x.embed.uri),[uri('old'),uri('new')]);
-  assert.match(p.posts[1].text,/Babel.*1a.*Say it again/s);
-  assert.match(p.posts[2].text,/1b.*Review new/s);
+  assert.equal(p.posts[0].text,'Vertigo\n\nhttps://example.org');
+  assert.equal(p.posts[1].text,'Say it again.');
+  assert.equal(p.posts[2].text,'Review new');
   assert.doesNotMatch(p.posts[2].text,/Say it again/);
   assert.equal(p.changed,false);
   const compact = selectContexts(p,[]);
   assert.equal(compact.posts.length,2);
-  assert.match(compact.posts[1].text,/Babel.*Say it again.*Review new/s);
+  assert.equal(compact.posts[1].text,'Say it again.\n\nReview new');
   assert.equal(selectContexts(compact,p.contexts).posts.length,3);
 });
 
@@ -139,4 +140,16 @@ test('legacy progress, failed sends and retries keep the same root',async t=>{
   await send();
   assert.deepEqual(sent,[0,1,2]);
   assert.equal(attempts,3);
+});
+
+test('bare quotes have empty text across stops and preserve authored numbers',async t=>{
+  await prepare(t,[response(),post('end')]);
+  const items=['new','end'].map(k=>({atUri:uri(k)}));
+  const tour={title:'Vertigo',stops:[{title:'Hidden',items},{title:'Other',items:[{...items[1],commentary:'2026'}]}]};
+  const plan=await planThread(tour,{url:'https://example.org'},{did});
+  assert.deepEqual(plan.posts.slice(1).map(p=>p.text),['','','','2026']);
+  assert.deepEqual(plan.posts.slice(1).map(p=>p.embed.uri),['old','new','end','end'].map(uri));
+  const {describeCard}=await import('../dist/card.js');
+  assert.equal(describeCard(tour,null,'',false).label,'Exhibition');
+  assert.equal(describeCard(tour,null).label,'Exhibition · 2 stops');
 });

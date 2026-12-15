@@ -145,11 +145,11 @@ const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
 
 // What a card shows for tour `t` (with its works looked up) and design `spec` (null: automatic).
 // cover: the exhibition's cover picture, if any.
-export function describeCard(t, spec, cover = '') {
+export function describeCard(t, spec, cover = '', showStops = true) {
   const pictures = cardPictures(t);
   const curator = norm(t.curator);
   const stops = t.stops.length + (t.stops.length === 1 ? ' stop' : ' stops');
-  const card = {title:t.title || 'Untitled exhibition', label:'Exhibition · ' + stops,
+  const card = {title:t.title || 'Untitled exhibition', label:showStops ? 'Exhibition · ' + stops : 'Exhibition',
     footer:[curator && 'Curated by ' + curator, SITE].filter(Boolean).join('   ·   ')};
   const layout = spec?.f || 'auto';
   if (layout === 'auto') {
@@ -170,8 +170,8 @@ export function describeCard(t, spec, cover = '') {
 }
 
 // Renders the card to a JPEG Blob.
-export async function renderCard(t, spec, cover) {
-  const card = describeCard(t, spec, cover);
+export async function renderCard(t, spec, cover, showStops = true) {
+  const card = describeCard(t, spec, cover, showStops);
   satori ||= import('./vendor/satori.mjs').then(m => m.default).catch(error => { satori = undefined; throw error; });
   const [draw, fontList, images] = await Promise.all([satori, loadFonts(), Promise.all(card.sources.map(dataUrl))]);
   const svg = await draw(layoutCard(card, images.filter(Boolean)), {width:1200, height:630, fonts:fontList});
