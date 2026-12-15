@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planThread, selectContexts, postThread} from '../dist/thread.js';
+import {planThread, selectContexts, postThread, batchIndices, resumeThread} from '../dist/thread.js';
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx';
 const uri = key => 'at://' + did + '/app.bsky.feed.post/' + key;
@@ -99,4 +99,44 @@ test('per-work choices can bring an expanded thread back within the cap',async t
   assert.equal(reduced.posts.length,150);
   assert.equal(reduced.tooLong,false);
   assert.equal(reduced.changed,false);
+});
+
+
+test('manual batches append skipped rows after the actual last reply across reloads',async t=>{
+  const base=await prepare(t,[response(),post('end')],['new','end']);
+  let job=resumeThread(base);
+  const records=[];
+  const api={createRecord:async record=>{records.push(record);return {uri:uri(records.length),cid:String(records.length)}}};
+  const send=indices=>postThread(job.plan,api,job.done,()=>{},job.sent,indices);
+  assert.deepEqual(batchIndices(base,[],[]),[0]);
+  await send([3,1,3]);
+  assert.deepEqual(job.sent,[0,1,3]);
+  const saved=JSON.parse(JSON.stringify({posts:job.done,indices:job.sent,total:4,contexts:base.contexts,layout:base.layout}));
+  job=resumeThread(base,saved);
+  await send([]);
+  assert.equal(records.length,3);
+  await send([0,1,2,3]);
+  assert.deepEqual(job.sent,[0,1,3,2]);
+  assert.deepEqual(records[3].reply,{root:saved.posts[0],parent:saved.posts[2]});
+  assert.equal(records[3].embed.record.uri,uri('new'));
+  assert.equal(resumeThread(base,{...saved,layout:[[]]}).plan.changed,true);
+});
+
+test('legacy progress, failed sends and retries keep the same root',async t=>{
+  const base=await prepare(t,[response(),post('end')],['new','end']);
+  const root={uri:uri('first'),cid:'first'};
+  const {plan,done,sent}=resumeThread(base,{posts:[root],total:3});
+  assert.deepEqual(sent,[0]);
+  let attempts=0;
+  const api={createRecord:async record=>{
+    if(++attempts===2)throw Error('offline');
+    assert.deepEqual(record.reply,{root,parent:done.at(-1)});
+    return post('r'+attempts);
+  }};
+  const send=()=>postThread(plan,api,done,()=>{},sent,[1,2]);
+  await assert.rejects(send(),/offline/);
+  assert.deepEqual(sent,[0,1]);
+  await send();
+  assert.deepEqual(sent,[0,1,2]);
+  assert.equal(attempts,3);
 });

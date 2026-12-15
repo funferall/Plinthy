@@ -62,3 +62,10 @@ header .account{margin-left:auto;border-color:#6c6b61;color:#f7f4ea;min-height:3
 .chain-next-label{font:11px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 .chain-next .chain-link:before{left:-33px}
 @media (max-width:640px){.chain-count{display:none}.chain-stop{padding-left:42px}.chain-stop:before{left:13px}.chain-marker{width:28px;height:28px;font-size:11px}.chain-link{padding-left:20px}.chain-link:before{left:-29px;width:41px}.chain-dot{left:8px}.chain-num{display:none}}
+
+.thread-plan label{display:block;cursor:pointer;font-size:14px}
+.thread-plan input{width:18px;height:18px;vertical-align:middle;accent-color:var(--rust)}
+.thread-plan .thread-copy{display:block;margin-top:6px;white-space:pre-line;font-size:15px;overflow-wrap:anywhere}
+.thread-source{display:block;margin-top:4px;color:var(--muted);overflow-wrap:anywhere}
+#batchTools{margin-top:16px}
+#threadCount{font-variant-numeric:tabular-nums}
