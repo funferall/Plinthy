@@ -9,7 +9,7 @@
 //  - A direct image link (a picture hosted elsewhere) is posted as an image with alt text, and its
 //    source URL is linked in the text.
 //  - The opening post's card uses Plinthy's text-only card, so no artwork is uploaded for it.
-import {pdsFor} from './atproto.js';
+import {pdsFor,getRecord} from './atproto.js';
 import {quoteOf, restricted} from './resolver.js';
 
 const APPVIEW = 'https://public.api.bsky.app/xrpc/';
@@ -302,8 +302,60 @@ export function batchIndices(plan, sent, selected) {
   return plan.posts.map((_, i) => i).filter(i => !skip.has(i) && ((!plan.omitOpening && i === 0) || wanted.has(i)));
 }
 
+// Read the poster's own records newest first, through the last confirmed Plinthy
+// post. A reply to another author has no reachable parent in this collection.
+// Match both CIDs and URIs: sharing the root alone never qualifies a reply.
+const sameRef = (a,b) => !!a?.cid && a.cid === b?.cid && a.uri === b.uri;
+export async function continuationTails(did, done, signal = AbortSignal.timeout(20000)) {
+  const root = done[0], anchor = done.at(-1);
+  const own = p => p?.uri?.startsWith(`at://${did}/${POST}/`) && p.cid;
+  const missing = 'Could not verify the saved thread on Bluesky. Reopen the preview before posting.';
+  if (!own(root) || !own(anchor)) throw Error(missing);
+  const pds = await pdsFor(did, signal);
+  if (!sameRef(root,anchor) && !sameRef(root,await getRecord(root.uri,signal))) throw Error(missing);
+  const children = new Map();
+  let cursor;
+  for (let page = 0; page < 50; page++) {
+    const params = new URLSearchParams({repo:did, collection:POST, limit:'100'});
+    if (cursor) params.set('cursor',cursor);
+    const res = await fetch(pds + '/xrpc/com.atproto.repo.listRecords?' + params,
+      {credentials:'omit', cache:'no-store', signal});
+    if (!res.ok) throw Error(missing);
+    const data = await res.json();
+    for (const post of data.records || []) {
+      if (!own(post)) continue;
+      const reply = post.value?.reply;
+      if (sameRef(post,anchor)) {
+        if (!sameRef(anchor,root) && !sameRef(reply?.root,root)) throw Error(missing);
+        const pending = [post], seen = new Set(), tails = [];
+        while (pending.length) {
+          const current = pending.pop();
+          if (seen.has(current.uri)) throw Error(missing);
+          seen.add(current.uri);
+          const next = (children.get(current.uri) || []).filter(p => sameRef(p.value.reply.parent,current));
+          if (next.length) pending.push(...next);
+          else tails.push({uri:current.uri, cid:current.cid, text:fit(current.value.text,120), createdAt:current.value.createdAt});
+        }
+        return tails;
+      }
+      if (!sameRef(reply?.root,root) || !own(reply.parent)) continue;
+      if (!children.has(reply.parent.uri)) children.set(reply.parent.uri,[]);
+      children.get(reply.parent.uri).push(post);
+    }
+    if (!data.cursor || data.cursor === cursor) throw Error(missing);
+    cursor = data.cursor;
+  }
+  throw Error('The saved post was outside the last 5,000 posts. Posting paused to avoid forking the thread.');
+}
+
+export async function confirmTail(did, done, chosen, expectedCount = undefined) {
+  const tails = await continuationTails(did,done);
+  if ((expectedCount !== undefined && tails.length !== expectedCount) || !tails.some(t => sameRef(t,chosen))) throw Error('The thread changed. Review the latest replies before posting.');
+  return {uri:chosen.uri,cid:chosen.cid};
+}
+
 export async function postThread(plan, api, done, onProgress,
-    sent = done.map((_, i) => i), selected = plan.posts.keys()) {
+    sent = done.map((_, i) => i), selected = plan.posts.keys(), parent = done.at(-1)) {
   if (plan.changed || plan.posts.length > MAX_POSTS || sent.length !== done.length)
     throw Error('Review the thread before posting.');
   const batch = batchIndices(plan, sent, selected);
@@ -313,9 +365,10 @@ export async function postThread(plan, api, done, onProgress,
     if (p.facets?.length) record.facets = p.facets;
     const embed = await buildEmbed(p.embed, api);
     if (embed) record.embed = embed;
-    if (done.length) record.reply = {root:done[0], parent:done.at(-1)};
+    if (done.length) record.reply = {root:done[0], parent};
     const made = await api.createRecord(record);
     done.push({uri:made.uri, cid:made.cid});
+    parent = done.at(-1);
     sent.push(i);
     onProgress(done.length, done);
     if (i !== batch.at(-1)) await new Promise(r => setTimeout(r, 400));
