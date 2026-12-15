@@ -203,7 +203,10 @@ export async function planThread(t, target, account) {
       }
       const note = !embed && !link ? '(This work is no longer available.)' : '';
       const text = compose(head, [body, note].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
-      const work = {text, facets:facetsFor(text), embed, label};
+      const preview = unavailable ? '' : isPost(a)
+        ? (visible(views.get(a.atUri)) ? views.get(a.atUri).record?.text : '')
+        : a.title;
+      const work = {text, facets:facetsFor(text), embed, label, preview:fit(preview, 140)};
       const q = originals.get(a.atUri);
       if (q && (embed?.kind === 'quote' || link) && posts.at(-1).source !== q.uri) {
         const number = pad(n + 1) + ' · ' + (idx + 1);
@@ -215,17 +218,19 @@ export async function planThread(t, target, account) {
           [a.displayTitle, a.commentary].filter(Boolean).join('\n\n'), link ? '\n' + link : '');
         work.pair = {
           key:posts.length + '|' + a.atUri + '|' + q.uri,
-          original:{text:originalText, facets:facetsFor(originalText),
+          original:{preview:fit(q.text, 140), text:originalText, facets:facetsFor(originalText),
             embed:linked ? undefined : {kind:'quote', uri:q.uri, cid:q.cid},
             label:(linked ? 'Links to ' : 'Quotes ') + credit + '’s original post'},
-          response:{text:responseText, facets:facetsFor(responseText), embed, label},
+          response:{preview:work.preview, text:responseText, facets:facetsFor(responseText), embed, label},
         };
       }
       if (isPost(a) && (embed || link)) work.source = a.atUri;
       posts.push(work);
     });
   });
-  return selectContexts({works:posts, editionUrl});
+  // Immutable edition order, including unavailable works. Detect removed or reordered sources.
+  const layout = works.map(items => items.map(a => a.atUri || a.url));
+  return selectContexts({works:posts, editionUrl, layout});
 }
 
 // Bluesky accepts images up to 1,000,000 bytes. Re-encode bigger ones as JPEG, scaling down until
@@ -283,21 +288,43 @@ async function buildEmbed(embed, api) {
   return {$type:'app.bsky.embed.external', external};
 }
 
-// Post the planned thread. `done` holds {uri, cid} for posts already made, so a failed run
-// resumes where it stopped instead of posting duplicates.
-export async function postThread(plan, api, done, onProgress) {
-  if (plan.changed || plan.posts.length > MAX_POSTS) throw Error('Review the thread before posting.');
-  for (let i = done.length; i < plan.posts.length; i++) {
+// References stay in publication order. Indices refer to the frozen preview,
+// so skipping a row doesn't change the next reply's parent.
+export function resumeThread(base, saved) {
+  const done = [...(saved?.posts || [])];
+  const plan = done.length ? selectContexts(base, saved.contexts || []) : base;
+  // Before manual selection every saved run was a contiguous prefix.
+  const sent = saved?.indices ? [...saved.indices] : done.map((_, i) => i);
+  if (done.length && (saved.total && saved.total !== plan.posts.length ||
+      saved.layout && JSON.stringify(saved.layout) !== JSON.stringify(plan.layout) ||
+      sent.length !== done.length || sent[0] !== 0 || new Set(sent).size !== sent.length ||
+      sent.some(i => !Number.isInteger(i) || !plan.posts[i]))) plan.changed = true;
+  return {plan, done, sent};
+}
+
+export function batchIndices(plan, sent, selected) {
+  const skip = new Set(sent);
+  const wanted = new Set(selected);
+  return plan.posts.map((_, i) => i).filter(i => !skip.has(i) && (i === 0 || wanted.has(i)));
+}
+
+export async function postThread(plan, api, done, onProgress,
+    sent = done.map((_, i) => i), selected = plan.posts.keys()) {
+  if (plan.changed || plan.posts.length > MAX_POSTS || sent.length !== done.length)
+    throw Error('Review the thread before posting.');
+  const batch = batchIndices(plan, sent, selected);
+  for (const i of batch) {
     const p = plan.posts[i];
     const record = {$type:POST, text:p.text, createdAt:new Date().toISOString()};
     if (p.facets?.length) record.facets = p.facets;
     const embed = await buildEmbed(p.embed, api);
     if (embed) record.embed = embed;
-    if (i > 0) record.reply = {root:done[0], parent:done[i - 1]};
+    if (done.length) record.reply = {root:done[0], parent:done.at(-1)};
     const made = await api.createRecord(record);
     done.push({uri:made.uri, cid:made.cid});
-    onProgress(i + 1, done);
-    if (i + 1 < plan.posts.length) await new Promise(r => setTimeout(r, 400));
+    sent.push(i);
+    onProgress(done.length, done);
+    if (i !== batch.at(-1)) await new Promise(r => setTimeout(r, 400));
   }
   return done;
 }

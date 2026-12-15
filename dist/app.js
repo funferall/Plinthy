@@ -5,7 +5,7 @@ import {fallbackItem,resolveItem} from './resolver.js';
 import {postCard} from './post.js';
 import {faqPage} from './faq.js';
 import {editionBlocked} from './moderation.js';
-import {planThread,postThread,threadUrl,selectContexts} from './thread.js';
+import {planThread,postThread,threadUrl,selectContexts,resumeThread,batchIndices} from './thread.js';
 import {mountCardDesigner} from './cardmaker.js';
 import {renderCard} from './card.js';
 import {selfThread,parseSizes,breaksFromSizes,sizesFromBreaks} from './selfthread.js';
@@ -637,21 +637,48 @@ function rememberCard(key,spec){write('cards',{...read('cards',{}),[key]:spec||u
 function cardDesigner(root,t,key){
  return mountCardDesigner(root,{t,cover:cover(t),initial:cardFor(key),onChange:spec=>rememberCard(key,spec)});
 }
-function threadProgress(key,done,total,contexts){write('threads',{...read('threads',{}),[key]:{posts:done,total,contexts}})}
+function saveThread(job){
+ const {key,plan,done,sent}=job;
+ const state={posts:done,indices:sent,total:plan.posts.length,contexts:plan.contexts,layout:plan.layout};
+ localStorage.setItem('plinthy.threads',JSON.stringify({...read('threads',{}),[key]:state}));
+ job.saved=JSON.stringify(state);
+}
+function updateBatch(job){
+ const n=batchIndices(job.plan,job.sent,job.selected).length;
+ $('#threadCount').textContent=job.done.length+' of '+job.plan.posts.length+' posted · '+n+' in this batch';
+ const button=$('[data-do="threadPost"]');
+ if(!button)return;
+ button.disabled=!n;
+ button.textContent=(job.done.length?'Append ':'Post ')+n+(n===1?' post':' posts')+' now';
+}
 function renderThreadPlan(job){
- const {plan,done}=job,n=plan.posts.length;
- $('#threadCount').textContent=n+' posts'+(plan.contexts.length?' including '+plan.contexts.length+' original'+(plan.contexts.length===1?'':'s'):'');
- $('#threadList').innerHTML=plan.posts.map((p,i)=>'<li'+(i<done.length?' class="posted"':'')+'><p>'+esc(p.text)+'</p><span class="meta">'+esc(p.label)+(i<done.length?' · posted':'')+'</span></li>').join('');
+ const {plan,done,sent,selected}=job,n=plan.posts.length;
+ const list=$('#threadList');
+ list.innerHTML=plan.posts.map((p,i)=>{
+  const posted=sent.includes(i);
+  const check='<input type="checkbox" value="'+i+'"'+(posted||!i||selected.has(i)?' checked':'')+(posted||!i||plan.changed?' disabled':'')+'>';
+  return '<li'+(posted?' class="posted"':'')+'><label>'+check+' '+(posted?'Posted':i?'Include in batch':'Opening · included once')
+    +'<span class="thread-copy">'+esc(p.text)+'</span><span class="meta">'+esc(p.label)+'</span>'
+    +(p.preview?'<span class="thread-source">'+esc(p.preview)+'</span>':'')+'</label></li>';
+ }).join('');
+ list.onchange=event=>{
+  const box=event.target,i=Number(box.value);
+  if(box.checked)selected.add(i);else selected.delete(i);
+  updateBatch(job);
+ };
  const actions=$('#threadActions');
  if(plan.changed){
-  actions.innerHTML='<p class="error">A quoted original is no longer available. Posting paused to avoid skipping or repeating posts.</p><a class="btn" href="'+esc(threadUrl(done))+'" target="_blank" rel="noopener noreferrer">Open partial thread</a><button class="btn" data-do="threadReset">Start a new thread</button>';
+  actions.innerHTML='<p class="error">The exhibition or its quotes changed. Posting paused to avoid skipping or repeating posts.</p><button class="btn" data-do="threadReset">Start a new thread</button>';
  }else if(plan.tooLong){
-  actions.innerHTML='<p class="error">A thread can have up to 150 posts. This one would have '+n+'. '+(plan.contexts.length?'Deselect originals above or split the exhibition.':'Split the exhibition into smaller editions.')+'</p>';
+  actions.innerHTML='<p class="error">A thread can have up to 150 posts. This one would have '+n+'. Deselect originals above or split the exhibition.</p>';
  }else{
-  actions.innerHTML='<button class="btn fill" data-do="threadPost">'+(done.length?'Continue posting ('+done.length+' of '+n+' done)':'Post '+n+' posts to Bluesky')+'</button>';
+  actions.innerHTML='<button class="btn fill" data-do="threadPost"></button>';
  }
+ updateBatch(job);
 }
+let postingThread=false;
 async function threadPreview(){
+ if(postingThread){notify('A batch is still posting.');return}
  const target=threadTarget();
  if(!target){notify('Publish the exhibition first.');return}
  const account=(await auth()).currentAccount();
@@ -665,49 +692,78 @@ async function threadPreview(){
  modal('Post as a Bluesky thread','<p class="sub" id="threadStatus" role="status">Preparing the thread…</p>');
  try{
   await enrich(target.t,target.t.stops,locals.includes(target.t));
-  const saved=read('threads',{})[target.key];
-  const done=[...(saved?.posts||[])];
-  // Legacy partial threads never inserted originals.
   const base=await planThread(target.t,target,account);
-  const plan=done.length?selectContexts(base,saved.contexts||[]):base;
-  threadJob={plan,key:target.key,done};
-  if(!dialog.open)return;
+  if(!dialog.open||!$('#threadStatus'))return;
+  const saved=read('threads',{})[target.key];
+  const job={...resumeThread(base,saved),key:target.key,selected:new Set(),saved:JSON.stringify(saved)};
+  threadJob=job;
+  const {plan,done}=job;
+  const open=done.length?'<a class="textlink" href="'+esc(threadUrl(done))+'" target="_blank" rel="noopener noreferrer">Open thread on Bluesky</a>':'';
   if(done.length&&done.length>=(saved.total||plan.posts.length)){
-   modal('Already posted','<p class="sub">This exhibition was posted as a thread from @'+esc(account.handle)+'.</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a><button class="btn" data-do="threadReset">Post it again</button></div>');
+   modal('Already posted','<p class="sub">This exhibition was posted as a thread from @'+esc(account.handle)+'.</p><div class="actions">'+open+'<button class="btn" data-do="threadReset">Post it again</button></div>');
    return;
   }
   const pairs=plan.works.filter(w=>w.pair);
-  const choices=!done.length&&pairs.length?'<details id="threadContexts"><summary>Include quoted originals ('+pairs.length+')</summary><p class="sub">Bluesky hides quotes inside quotes. Each selected original appears immediately before the response.</p>'
+  const choices=!done.length&&pairs.length?'<details id="threadContexts"><summary>Include quoted originals ('+pairs.length+')</summary><p class="sub">Bluesky hides quotes inside quotes. Choose which originals get their own rows before starting. Changing this clears the batch selection.</p>'
    +pairs.map(w=>'<label style="display:block"><input type="checkbox" checked> '+esc(w.pair.response.text.split(' · Response')[0])+' · '+esc(w.pair.original.label)+'</label>').join('')+'</details>':'';
-  modal('Post as a Bluesky thread','<p class="sub"><span id="threadCount" aria-live="polite"></span> from @'+esc(account.handle)+', each replying to the one before. Bluesky posts are quoted, so they stay their authors’ and disappear from the thread if deleted.'+(plan.posts.some(p=>p.embed?.kind==='image')?' Images from other websites are uploaded with your post, with their source linked.':'')+' Nothing is posted until you press the button.</p>'
-   +choices+'<details class="card-design-wrap" open><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>'
-   +'<ol class="thread-plan" id="threadList"></ol><div id="threadActions" class="actions"></div>'
+  modal('Post as a Bluesky thread','<p class="sub">Choose posts for @'+esc(account.handle)+'. Each batch follows exhibition order and replies to the end of the thread. Return here in this browser to add more. Nothing posts automatically.</p>'
+   +open+(plan.posts.some(p=>p.embed?.kind==='image')?'<p>Images from other websites are uploaded with your post, with their source linked.</p>':'')
+   +choices+(done.length?'':'<details class="card-design-wrap"><summary>Card on the first post</summary><div class="card-design" id="cardDesign"></div></details>')
+   +'<div class="actions" id="batchTools"><button class="textlink" value="5">Next 5</button><button class="textlink" value="all">Select all remaining</button><button class="textlink" value="0">Clear selection</button></div>'
+   +'<ol class="thread-plan" id="threadList"></ol><p id="threadCount" aria-live="polite"></p><div id="threadActions" class="actions"></div>'
    +'<p class="error" id="threadStatus" role="status"></p>');
-  renderThreadPlan(threadJob);
+  renderThreadPlan(job);
+  $('#batchTools').onclick=event=>{
+   if(!event.target.matches('button'))return;
+   const value=event.target.value;
+   job.selected=new Set([...$('#threadList').querySelectorAll('input:enabled')].slice(0,value==='all'?Infinity:Number(value)).map(b=>Number(b.value)));
+   renderThreadPlan(job);
+   $('#threadList input:enabled')?.scrollIntoView({block:'nearest'});
+  };
   $('#threadContexts')?.addEventListener('change',event=>{
    const boxes=event.currentTarget.querySelectorAll('input');
-   threadJob.plan=selectContexts(base,pairs.filter((w,i)=>boxes[i].checked).map(w=>w.pair.key));
-   renderThreadPlan(threadJob);
+   job.plan=selectContexts(base,pairs.filter((w,i)=>boxes[i].checked).map(w=>w.pair.key));
+   job.selected.clear();
+   renderThreadPlan(job);
   });
-  // The first post's link card carries the card designed here, drawn in the browser.
-  const designer=cardDesigner($('#cardDesign'),target.t,designKey);
-  plan.posts[0].embed.thumbBlob=()=>designer.blob();
+  if(!done.length){
+   const designer=cardDesigner($('#cardDesign'),target.t,designKey);
+   plan.posts[0].embed.thumbBlob=()=>designer.blob();
+  }
  }catch(error){const el=$('#threadStatus');if(el)el.textContent=error.message||'The thread could not be prepared.'}
 }
 async function postCurrentThread(){
- const button=$('[data-do="threadPost"]'),status=$('#threadStatus'),job=threadJob,n=job.plan.posts.length;
- document.querySelectorAll('#threadContexts input').forEach(box=>box.disabled=true);
- button.disabled=true;status.textContent='Posting '+(job.done.length+1)+' of '+n+'…';
+ if(postingThread)return;
+ const button=$('[data-do="threadPost"]'),status=$('#threadStatus'),job=threadJob;
+ const start=job.done.length,batch=batchIndices(job.plan,job.sent,job.selected);
+ if(!batch.length)return;
+ postingThread=true;
+ document.querySelectorAll('#threadContexts input,#threadList input,#batchTools button').forEach(el=>el.disabled=true);
+ button.disabled=true;
+ status.textContent='Posting 1 of '+batch.length+'…';
  try{
-  const api=await (await auth()).threadApi();
-  await postThread(job.plan,api,job.done,(k,done)=>{threadProgress(job.key,done,n,job.plan.contexts);status.textContent=k<n?'Posting '+(k+1)+' of '+n+'…':'Posted.'});
-  modal('Thread posted','<p class="sub">'+n+' posts are on Bluesky.</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(job.done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a></div>');
+  const send=async()=>{
+   const api=await (await auth()).threadApi();
+   if(!job.key.startsWith(api.did+'|')||JSON.stringify(read('threads',{})[job.key])!==job.saved)
+    throw Error('Account or thread progress changed. Reopen the thread preview.');
+   // Verify storage is writable before the first public write.
+   saveThread(job);
+   await postThread(job.plan,api,job.done,k=>{
+    saveThread(job);
+    status.textContent=k-start<batch.length?'Posting '+(k-start+1)+' of '+batch.length+'…':'Posted.';
+   },job.sent,batch);
+  };
+  if(navigator.locks)await navigator.locks.request('plinthy.thread.'+job.key,send);
+  else await send();
+  if(!status.isConnected||!dialog.open)return;
+  const left=job.plan.posts.length-job.done.length;
+  modal(left?'Batch posted':'Thread posted','<p class="sub">'+job.done.length+' of '+job.plan.posts.length+' posts are on Bluesky.'+(left?' Return to “Post as a Bluesky thread” in this browser whenever you’re ready to add more.':'')+'</p><div class="actions"><a class="btn fill" href="'+esc(threadUrl(job.done))+'" target="_blank" rel="noopener noreferrer">Open the thread on Bluesky</a></div>');
  }catch(error){
-  status.textContent=(job.done.length?'Posted '+job.done.length+' of '+n+'. ':'')+error.message;
-  if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Allow posting to Bluesky'}
-  else button.textContent='Continue posting ('+job.done.length+' of '+n+' done)';
-  button.disabled=false;
- }
+  status.textContent=(job.done.length?'Posted '+job.done.length+' in total. ':'')+error.message;
+  if(error.needsGrant){button.dataset.do='enablePublishing';button.textContent='Allow posting to Bluesky';button.disabled=false}
+  else if(error instanceof DOMException){status.textContent+=' Check Bluesky and browser storage before trying again.'}
+  else{button.dataset.do='threadPreview';button.textContent='Review remaining posts';button.disabled=false}
+ }finally{postingThread=false}
 }
 async function showPublication() {
   publishingTour=draft;

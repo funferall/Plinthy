@@ -50,6 +50,11 @@ Links pasted into other apps show the standard Plinthy card (`og/site.png`): a s
 
 ## Posting an exhibition as a Bluesky thread
 
+Choose individual rows, **Next 5** (the first five unsent replies), or **Select all remaining**. The opening card goes out once with the first batch. Originals and responses have independent checkboxes. Each batch follows preview order. Skipped rows can be appended later, after the last reply Plinthy sent. Nothing is scheduled.
+
+To continue, open the same edition with the same account in the same browser and choose **Post as a Bluesky thread** again. Clearing site data or switching devices loses the saved thread references. Check Bluesky before retrying if a network error left the outcome uncertain.
+
+
 Any signed-in user sees **Post as a Bluesky thread** on a published edition or built-in example (overview and walk views, and after publishing). The thread goes to the signed-in account and credits the exhibition's curator (an @-mention when the edition records their handle). `dist/thread.js` plans every post first and shows the whole thread for review; nothing is sent until the curator presses the button.
 
 - Post 1 is the title, introduction, curator mention and edition link. Its link card carries the card designed in the thread dialog (automatic by default), drawn in the browser and uploaded as the card's image.
@@ -59,7 +64,7 @@ Any signed-in user sees **Post as a Bluesky thread** on a published edition or b
 - Web pages get a link card with their preview image from Bluesky's cardyb proxy, as Bluesky's composer does.
 - Direct image links are posted as images with alt text and aspect ratio, re-encoded under 1 MB, with the source URL in the text. Only hosts that allow cross-origin reads can be fetched; for others the post gets a link card to the image.
 - Gone and withheld works are posted as text only, or left out; a stop with nothing shown keeps its heading.
-- Progress is saved in localStorage, so a failed run continues without duplicates. Threads are capped at 150 posts.
+- Progress is saved in localStorage after each confirmed post. Threads are capped at 150 posts.
 
 OAuth: sign-in asks for everything at once (older sessions get one "Authorize" step): `atproto`, create and update for `party.funferall.plinthy.exhibition`, delete for it and both legacy collections, `repo:app.bsky.feed.post?action=create` and `blob:image/*`. Every requested scope must be declared in `dist/oauth-client-metadata.json`, or Bluesky rejects the request with `invalid_scope`.
 
